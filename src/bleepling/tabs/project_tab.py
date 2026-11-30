@@ -1,6 +1,7 @@
 from __future__ import annotations
 import json
 import shutil
+from bleepling.utils.window_placement import AnchoredDialog
 import tkinter as tk
 from tkinter import ttk, filedialog, simpledialog, messagebox
 from pathlib import Path
@@ -88,10 +89,9 @@ class ProjectTab(ttk.Frame):
 
     def _confirm_delete_project(self, project_dir: Path) -> bool:
         result = {"delete": False}
-        win = tk.Toplevel(self)
+        win = AnchoredDialog(self, kind="project_tab._confirm_delete_project")
         win.title("Projekt löschen?")
         win.transient(self.winfo_toplevel())
-        win.resizable(False, False)
         win.grab_set()
 
         frame = ttk.Frame(win, padding=18)
@@ -136,11 +136,6 @@ class ProjectTab(ttk.Frame):
         ttk.Button(btn_row, text="Ja, Projekt löschen", command=lambda: close(True)).pack(side="right", padx=(0, 8))
         win.protocol("WM_DELETE_WINDOW", lambda: close(False))
 
-        win.update_idletasks()
-        root = self.winfo_toplevel()
-        x = root.winfo_rootx() + max(0, (root.winfo_width() - win.winfo_width()) // 2)
-        y = root.winfo_rooty() + max(0, (root.winfo_height() - win.winfo_height()) // 2)
-        win.geometry(f"+{x}+{y}")
         win.wait_window()
         return result["delete"]
 
@@ -176,12 +171,14 @@ class ProjectTab(ttk.Frame):
 
             current_project = getattr(self.app, "project", None)
             current_path = Path(current_project.root_path).resolve() if current_project else None
+            if current_path == project_dir and self.app.queue_running:
+                raise ValueError('Bitte vor dem Löschen die Warteschlange pausieren.')
             shutil.rmtree(project_dir)
 
             if hasattr(self.app, "forget_recent_project"):
                 self.app.forget_recent_project(project_dir)
             if current_path == project_dir:
-                self.app.project = None
+                self.app.set_project(None)
             self.refresh()
             self.app.set_status(f"Projekt gelöscht: {project_dir}")
         except Exception as e:
@@ -255,19 +252,6 @@ class ProjectTab(ttk.Frame):
     def open_project(self):
         try:
             recent = self.app.get_recent_project() if hasattr(self.app, "get_recent_project") else None
-            if recent and recent.exists():
-                answer = messagebox.askyesno(
-                    "Bestehendes Projekt laden",
-                    f"Zuletzt geöffnetes Projekt erneut laden?\n\n{recent}",
-                    parent=self.winfo_toplevel(),
-                )
-                if answer:
-                    missing = self.project_service.validate_project(recent)
-                    if not missing:
-                        p = self.project_service.load_project(recent)
-                        self.app.set_project(p)
-                        return
-
             initialdir = str(recent.parent) if recent and recent.exists() else None
             path = filedialog.askdirectory(
                 parent=self.winfo_toplevel(),

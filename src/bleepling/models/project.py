@@ -2,8 +2,20 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
+
+from bleepling.utils.file_io import atomic_write_text
 from typing import Any
 import json
+
+COMPACT_EXPORT_SETTINGS = {
+    "render_scale": "1920 px Breite (größer / Full HD)",
+    "render_format": "MP4",
+    "render_channels": "Mono",
+    "render_quality": 29,
+    "render_preset": "medium",
+    "render_audio_bitrate": "64k",
+}
+
 
 @dataclass
 class Project:
@@ -111,7 +123,7 @@ class Project:
         if isinstance(data, dict):
             merged.update(data)
         self.config_dir.mkdir(parents=True, exist_ok=True)
-        self.titlecards_state_file.write_text(
+        atomic_write_text(self.titlecards_state_file,
             json.dumps(merged, indent=2, ensure_ascii=False),
             encoding="utf-8",
         )
@@ -143,7 +155,7 @@ class Project:
         if isinstance(data, dict):
             merged.update(data)
         self.config_dir.mkdir(parents=True, exist_ok=True)
-        self.settings_file.write_text(
+        atomic_write_text(self.settings_file,
             json.dumps(merged, indent=2, ensure_ascii=False),
             encoding="utf-8",
         )

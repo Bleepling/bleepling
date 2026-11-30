@@ -1,7 +1,7 @@
 from __future__ import annotations
 
+import hashlib
 import json
-import os
 import re
 import shutil
 import subprocess
@@ -9,11 +9,29 @@ import sys
 from dataclasses import dataclass
 from difflib import SequenceMatcher
 from pathlib import Path
+
+from bleepling.utils.file_io import atomic_write_text, staged_output
 from typing import Iterable
 
 from bleepling.models.project import Project
 from bleepling.services.environment_service import EnvironmentService
+from bleepling.services.subtitle_credits import clean_credit_segments
 from bleepling.services.time_service import format_time_point, parse_time_point
+
+
+@dataclass(frozen=True)
+class CandidateSource:
+    path: Path
+    digest: bytes
+
+    def matches(self, project: Project | None, filename: str) -> bool:
+        if project is None or project.candidates_raw_dir / filename != self.path:
+            return False
+        try:
+            with self.path.open("rb") as handle:
+                return hashlib.file_digest(handle, "sha256").digest() == self.digest
+        except OSError:
+            return False
 
 
 @dataclass
@@ -119,8 +137,8 @@ class BleepingService:
         )
 
     def save_lists(self, project: Project, blocklist_text: str, allowlist_text: str) -> None:
-        project.blocklist_file.write_text(self._normalize_multiline_text(blocklist_text), encoding="utf-8")
-        project.allowlist_file.write_text(self._normalize_multiline_text(allowlist_text), encoding="utf-8")
+        atomic_write_text(project.blocklist_file, self._normalize_multiline_text(blocklist_text), encoding="utf-8")
+        atomic_write_text(project.allowlist_file, self._normalize_multiline_text(allowlist_text), encoding="utf-8")
 
     def load_settings(self, project: Project) -> dict[str, int | str]:
         settings = dict(self.DEFAULT_SETTINGS)
@@ -142,7 +160,7 @@ class BleepingService:
             except json.JSONDecodeError:
                 payload = {}
         payload["bleeping"] = settings
-        project.app_state_file.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        atomic_write_text(project.app_state_file, json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
     def list_raw_candidate_files(self, project: Project) -> list[Path]:
         return self._list_files(project.candidates_raw_dir, "*.txt")
@@ -175,7 +193,9 @@ class BleepingService:
             "pcm_s16le",
             str(output),
         ]
-        self._run_subprocess(cmd, cwd=project.root_path)
+        with staged_output(output) as pending:
+            cmd[-1] = str(pending)
+            self._run_subprocess(cmd, cwd=project.root_path)
         return output
 
     def transcribe_wav_to_words_json(
@@ -202,14 +222,14 @@ class BleepingService:
         else:
             attempts = [("cuda", compute_type or "float16"), ("cpu", "int8")]
 
-        def build_cmd(selected_device: str, selected_compute_type: str) -> list[str]:
+        def build_cmd(selected_device: str, selected_compute_type: str, output_dir: Path) -> list[str]:
             return [
                 sys.executable,
                 str(script_path),
                 "--input",
                 str(wav_path),
                 "--output-dir",
-                str(project.transcription_json_dir),
+                str(output_dir),
                 "--model",
                 model,
                 "--device",
@@ -223,9 +243,19 @@ class BleepingService:
         errors: list[str] = []
         for selected_device, selected_compute_type in attempts:
             try:
-                self._log(project, f"Transkription startet: device={selected_device}, compute_type={selected_compute_type}, wav={wav_path.name}")
+                self._log(project, f"Transkription startet: device={selected_device}, compute_type={selected_compute_type}")
                 if script_path.exists():
-                    self._run_subprocess(build_cmd(selected_device, selected_compute_type), cwd=project.root_path, env=runtime_env)
+                    output = project.transcription_json_dir / f"{wav_path.stem}.words.json"
+                    with staged_output(output) as pending:
+                        cmd = build_cmd(selected_device, selected_compute_type, pending.parent)
+                        self._run_subprocess(cmd, cwd=project.root_path, env=runtime_env)
+                        data = json.loads(pending.read_text(encoding="utf-8"))
+                        if not isinstance(data.get("segments"), list):
+                            raise ValueError("Die Transkriptdatei enthält keine Segmentliste.")
+                        cleaned = clean_credit_segments(data["segments"])
+                        if cleaned != data["segments"]:
+                            data["segments"] = cleaned
+                            pending.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
                 else:
                     self._transcribe_with_faster_whisper(
                         project=project,
@@ -235,7 +265,7 @@ class BleepingService:
                         compute_type=selected_compute_type,
                         runtime_env=runtime_env,
                     )
-                self._log(project, f"Transkription erfolgreich: device={selected_device}, wav={wav_path.name}")
+                self._log(project, f"Transkription erfolgreich: device={selected_device}")
                 output = project.transcription_json_dir / f"{wav_path.stem}.words.json"
                 if not output.exists():
                     raise FileNotFoundError("Die Transkription wurde ausgeführt, aber die words.json wurde nicht gefunden.")
@@ -243,7 +273,7 @@ class BleepingService:
             except Exception as exc:
                 details = self._format_transcription_error(str(exc))
                 errors.append(f"{selected_device}: {details}")
-                self._log(project, f"Transkription fehlgeschlagen: device={selected_device}, details={details}")
+                self._log(project, f"Transkription fehlgeschlagen: device={selected_device}, Fehler={type(exc).__name__}")
                 if requested_mode == "gpu":
                     raise RuntimeError(
                         "Die GPU-Transkription ist fehlgeschlagen. Bitte die Prüfung im Reiter Einstellungen / Logs ausführen.\n\n"
@@ -291,61 +321,11 @@ class BleepingService:
         compute_type: str,
         runtime_env: dict[str, str],
     ) -> Path:
-        try:
-            from faster_whisper import WhisperModel
-        except Exception as exc:
-            raise RuntimeError(
-                "Python-Modul faster-whisper nicht gefunden. Bitte die Prüfung im Reiter Einstellungen / Logs ausführen."
-            ) from exc
-
-        old_path = os.environ.get("PATH", "")
-        if runtime_env.get("PATH"):
-            os.environ["PATH"] = runtime_env["PATH"]
-        try:
-            whisper_model = WhisperModel(model, device=device, compute_type=compute_type)
-            segments_iter, info = whisper_model.transcribe(
-                str(wav_path),
-                language=project.language,
-                word_timestamps=True,
-                vad_filter=False,
-            )
-            segments = []
-            for segment in segments_iter:
-                words = []
-                for word in segment.words or []:
-                    words.append(
-                        {
-                            "word": word.word,
-                            "start": float(word.start) if word.start is not None else None,
-                            "end": float(word.end) if word.end is not None else None,
-                            "probability": float(word.probability) if word.probability is not None else None,
-                        }
-                    )
-                segments.append(
-                    {
-                        "id": segment.id,
-                        "start": float(segment.start),
-                        "end": float(segment.end),
-                        "text": segment.text,
-                        "words": words,
-                    }
-                )
-        finally:
-            os.environ["PATH"] = old_path
-
-        project.transcription_json_dir.mkdir(parents=True, exist_ok=True)
         output = project.transcription_json_dir / f"{wav_path.stem}.words.json"
-        payload = {
-            "source_file": wav_path.name,
-            "language": getattr(info, "language", project.language),
-            "language_probability": getattr(info, "language_probability", None),
-            "duration": getattr(info, "duration", None),
-            "model": model,
-            "device": device,
-            "compute_type": compute_type,
-            "segments": segments,
-        }
-        output.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
+        with staged_output(output) as pending:
+            cmd = [sys.executable, str(Path(__file__).with_name("speech_worker.py")), model, device,
+                   compute_type, str(wav_path), project.language, str(pending)]
+            self._run_subprocess(cmd, cwd=project.root_path, env=runtime_env)
         return output
 
     def generate_candidate_file_from_words_json(self, project: Project, words_json_path: Path) -> Path:
@@ -355,7 +335,7 @@ class BleepingService:
         candidates = self.extract_candidates_from_words_json(words_json_path)
         output = project.candidates_raw_dir / f"{words_json_path.stem.replace('.words', '')}_NAMEN_KANDIDATEN_auto.txt"
         lines = [f"{ts} | {name} | {ctx}" for ts, name, ctx in candidates]
-        output.write_text("\n".join(lines) + ("\n" if lines else ""), encoding="utf-8")
+        atomic_write_text(output, "\n".join(lines) + ("\n" if lines else ""), encoding="utf-8")
         return output
 
     def extract_candidates_from_words_json(self, words_json_path: Path) -> list[tuple[str, str, str]]:
@@ -516,8 +496,14 @@ class BleepingService:
         return "\n".join(names) + ("\n" if names else "")
 
     def parse_candidate_file(self, path: Path) -> list[CandidateEntry]:
+        _, entries = self.read_candidate_snapshot(path)
+        return entries
+
+    def read_candidate_snapshot(self, path: Path) -> tuple[CandidateSource, list[CandidateEntry]]:
+        content = path.read_bytes()
+        source = CandidateSource(path, hashlib.sha256(content).digest())
         entries: list[CandidateEntry] = []
-        for line_number, raw_line in enumerate(path.read_text(encoding="utf-8", errors="replace").splitlines(), start=1):
+        for line_number, raw_line in enumerate(content.decode("utf-8", errors="replace").splitlines(), start=1):
             line = raw_line.strip()
             if not line:
                 continue
@@ -528,7 +514,7 @@ class BleepingService:
             candidate = parts[1]
             context = parts[2] if len(parts) > 2 else ""
             entries.append(CandidateEntry(timestamp=timestamp, candidate=candidate, context=context, line_number=line_number))
-        return entries
+        return source, entries
 
     def evaluate_candidates(
         self,
@@ -542,6 +528,8 @@ class BleepingService:
         allowlist = self._prepare_name_list(allowlist_text)
         blocklist_is_empty = len(blocklist) == 0
 
+        allow_matches = {}
+        block_matches = {}
         decisions: list[CandidateDecision] = []
         for entry in entries:
             normalized_candidate = self.normalize_name(entry.candidate)
@@ -549,7 +537,9 @@ class BleepingService:
                 decisions.append(CandidateDecision(entry.timestamp, entry.candidate, normalized_candidate, entry.context, "ignorieren", "leerer Kandidat nach Normalisierung", entry.line_number))
                 continue
 
-            allow_match, allow_score = self._best_match(normalized_candidate, allowlist)
+            if normalized_candidate not in allow_matches:
+                allow_matches[normalized_candidate] = self._best_match(normalized_candidate, allowlist)
+            allow_match, allow_score = allow_matches[normalized_candidate]
             if allow_match and allow_score >= allowlist_threshold:
                 decisions.append(CandidateDecision(entry.timestamp, entry.candidate, normalized_candidate, entry.context, "erlaubt", f"Allowlist: {allow_match} ({allow_score}%)", entry.line_number))
                 continue
@@ -561,7 +551,9 @@ class BleepingService:
                     decisions.append(CandidateDecision(entry.timestamp, entry.candidate, normalized_candidate, entry.context, "ignorieren", "Blocklist leer, aber Form spricht eher gegen Personenname", entry.line_number))
                 continue
 
-            block_match, block_score = self._best_match(normalized_candidate, blocklist)
+            if normalized_candidate not in block_matches:
+                block_matches[normalized_candidate] = self._best_match(normalized_candidate, blocklist)
+            block_match, block_score = block_matches[normalized_candidate]
             if block_match and block_score >= blocklist_threshold:
                 decisions.append(CandidateDecision(entry.timestamp, entry.candidate, normalized_candidate, entry.context, "bleepen", f"Blocklist: {block_match} ({block_score}%)", entry.line_number))
                 continue
@@ -575,19 +567,19 @@ class BleepingService:
     def write_reviewed_candidates(self, project: Project, source_file: Path, decisions: list[CandidateDecision]) -> Path:
         output_path = project.candidates_reviewed_dir / f"{source_file.stem}_reviewed.txt"
         lines = [f"{item.timestamp} | {item.candidate} | {item.decision.upper()} | {item.reason} | {item.context}".rstrip() for item in decisions]
-        output_path.write_text("\n".join(lines) + ("\n" if lines else ""), encoding="utf-8")
+        atomic_write_text(output_path, "\n".join(lines) + ("\n" if lines else ""), encoding="utf-8")
         return output_path
 
     def write_point_times_file(self, project: Project, source_file: Path, decisions: list[CandidateDecision]) -> Path:
         output_path = project.times_dir / self._build_times_filename(source_file)
         timestamps = [item.timestamp for item in decisions if item.decision == "bleepen"]
         unique_timestamps = list(dict.fromkeys(timestamps))
-        output_path.write_text("\n".join(unique_timestamps) + ("\n" if unique_timestamps else ""), encoding="utf-8")
+        atomic_write_text(output_path, "\n".join(unique_timestamps) + ("\n" if unique_timestamps else ""), encoding="utf-8")
         return output_path
 
     def write_times_file(self, project: Project, source_file: Path, decisions: list[CandidateDecision]) -> Path:
-        # Transitional compatibility wrapper: this legacy writer still persists
-        # point-based .times.txt files for the existing bleeping workflow.
+        # Für die Übergangszeit schreibt diese Routine weiterhin .times.txt-Dateien mit einzelnen
+        # Zeitpunkten, wie sie der bisherige Ablauf zum Überpiepen erwartet.
         return self.write_point_times_file(project, source_file, decisions)
 
     def write_quick_rebleep_file(self, project: Project, source_file: Path, decisions: list[CandidateDecision]) -> Path:
@@ -599,7 +591,7 @@ class BleepingService:
             existing = {line.strip() for line in existing_regular.read_text(encoding="utf-8").splitlines() if line.strip()}
         new_only = [timestamp for timestamp in desired if timestamp not in existing]
         unique_new_only = list(dict.fromkeys(new_only))
-        target.write_text("\n".join(unique_new_only) + ("\n" if unique_new_only else ""), encoding="utf-8")
+        atomic_write_text(target, "\n".join(unique_new_only) + ("\n" if unique_new_only else ""), encoding="utf-8")
         return target
 
     def summarize_decisions(self, decisions: Iterable[CandidateDecision]) -> dict[str, int]:
@@ -723,11 +715,11 @@ class BleepingService:
         return root / "legacy_reference" / "v5_scripts" / script_name
 
     def _run_subprocess(self, cmd: list[str], cwd: Path, env: dict[str, str] | None = None) -> None:
-        result = subprocess.run(cmd, cwd=str(cwd), capture_output=True, text=True, env=env)
+        result = subprocess.run(cmd, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), cwd=str(cwd), capture_output=True, text=True, encoding="utf-8", errors="replace", env=env)
         if result.returncode != 0:
             stderr = (result.stderr or "").strip()
             stdout = (result.stdout or "").strip()
-            details = stderr or stdout or "Unbekannter Fehler"
+            details = stderr or stdout or f"Prozess beendet mit Code {result.returncode}."
             raise RuntimeError(details)
 
     def _log(self, project: Project, message: str) -> None:
@@ -776,7 +768,7 @@ class BleepingService:
             for cand in variants:
                 score = int(round(SequenceMatcher(None, cand, value).ratio() * 100))
                 if cand == value:
-                    score = 100
+                    return value, 100
                 if score > best_score:
                     best_value = value
                     best_score = score

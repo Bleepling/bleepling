@@ -69,16 +69,14 @@ class _BleepingTabBridge:
         bt = self.sync_to_tab()
         if bt is None:
             return None
-        bt.make_wav()
-        self.sync_from_tab()
+        bt.make_wav(on_complete=self.owner._refresh_media_results)
         return bt
 
     def make_words_json(self):
         bt = self.sync_to_tab()
         if bt is None:
             return None
-        bt.make_words_json()
-        self.sync_from_tab()
+        bt.make_words_json(on_complete=self.owner._refresh_media_results)
         return bt
 
     def make_candidates(self):
@@ -135,10 +133,12 @@ class _BleepingTabBridge:
         bt = self.sync_to_tab()
         if bt is None:
             return None
-        bt.evaluate()
+        source = bt.evaluate()
+        if source is None:
+            return None
         rows = bt._current_preview_rows()
         self.sync_from_tab()
-        return rows
+        return source, rows
 
     def quick(self):
         bt = self.sync_to_tab()
@@ -301,10 +301,10 @@ class CombinedReviewTab(HitReviewTab):
                 return name
         return next(iter(self.media_map.keys()), None)
     def _build(self):
-        # Top-level layout
+        # Grundaufbau der Oberfläche
         self.columnconfigure(0, weight=1)
         self.rowconfigure(1, weight=1)
-        # vars for top workflow area
+        # Variablen für die Arbeitsschritte im oberen Fensterbereich
         self.video_var = tk.StringVar()
         self.wav_var = tk.StringVar()
         self.json_var = tk.StringVar()
@@ -672,9 +672,18 @@ class CombinedReviewTab(HitReviewTab):
         self._bleeping_bridge().sync_from_tab()
 
     def make_wav(self):
-        if self._bleeping_bridge().make_wav() is None:
-            return
-        self.refresh()
+        self._bleeping_bridge().make_wav()
+
+    def _refresh_media_results(self):
+        bt = self._bleeping()
+        for key in ("wav", "json", "candidate"):
+            getattr(self, key + "_combo")["values"] = getattr(bt, key + "_combo")["values"]
+            getattr(self, key + "_var").set(getattr(bt, key + "_var").get())
+        self.media_map = self._preferred_review_media_map()
+        self.words_map = self._available_words_json_paths()
+        self.source_map = self._available_source_paths()
+        self.media_combo["values"] = list(self.media_map)
+        self.media_var.set(self._choose_default_review_medium() or "")
 
     def _list_entry_count(self, widget: tk.Text) -> int:
         return len([x.strip() for x in widget.get("1.0", "end").splitlines() if x.strip()])
@@ -695,9 +704,7 @@ class CombinedReviewTab(HitReviewTab):
             pass
 
     def make_words_json(self):
-        if self._bleeping_bridge().make_words_json() is None:
-            return
-        self.refresh()
+        self._bleeping_bridge().make_words_json()
 
     def make_candidates(self):
         if self._bleeping_bridge().make_candidates() is None:
@@ -744,9 +751,9 @@ class CombinedReviewTab(HitReviewTab):
                 names.append(parts[1])
         names = sorted(set(names))
         self.allow_text.delete("1.0", "end")
-        self.allow_text.insert("1.0", "\n".join(names[:200]))
+        self.allow_text.insert("1.0", "\n".join(names))
         self._sync_to_bleeping()
-        self._set_status(f"Allowlist aus Kandidaten-Datei gefüllt. Übernommen: {min(len(names), 200)} Einträge.")
+        self._set_status(f"Allowlist aus Kandidaten-Datei gefüllt. Übernommen: {len(names)} Einträge.")
 
 
     def _apply_bleep_params(self):
@@ -816,9 +823,11 @@ class CombinedReviewTab(HitReviewTab):
         global_pre = max(0.0, float(self.bleep_pre_ms_var.get()) / 1000.0)
         global_post = max(0.0, float(self.bleep_post_ms_var.get()) / 1000.0)
 
+        if hit.get("saved_range"):
+            global_pre = global_post = 0.0
         bleep_start = max(0.0, float(base_start) - global_pre + start_offset)
         bleep_end = max(
-            bleep_start + 0.03,
+            bleep_start + (0.001 if hit.get("saved_range") else 0.03),
             float(base_end) + global_post + end_offset,
         )
 
@@ -845,6 +854,8 @@ class CombinedReviewTab(HitReviewTab):
     def save_lists(self):
         if self._bleeping_bridge().save_lists() is None:
             return
+        if self in getattr(self.app,"saved_editors",{}):
+            self.app.remember_editor(self)
         self._set_status("Projektlisten gespeichert.")
 
     def choose_candidate(self):
@@ -883,21 +894,31 @@ class CombinedReviewTab(HitReviewTab):
                 self.hit_tree.item(iid, values=(hit.get("line_number", index + 1), hit["begin_ts"], hit["end_ts"], hit["label"], hit["review_status"], hit.get("reason", "") or hit["source_decision"]))
     def evaluate_into_review(self):
         self.save_lists()
-        rows = self._bleeping_bridge().evaluate_preview_rows()
-        if rows is None:
+        self._review_source = None
+        result = self._bleeping_bridge().evaluate_preview_rows()
+        if result is None:
             return
+        source, rows = result
         self.hits = self._build_hits_from_preview_rows(rows)
+        self._review_source = source
         default_medium = self._choose_default_review_medium()
         if default_medium:
             self.media_var.set(default_medium)
         self._resolve_hit_spans()
         self._recompute_all_hit_windows()
         visible = len(self.hit_tree.get_children())
-        self._write_preview_review_file()
         self._set_status(f"Auswertung in neuen Prüfbereich geladen: {visible} Treffer sichtbar.")
+    def _load_hits_from_selected_source(self):
+        self._review_source = None
+        super()._load_hits_from_selected_source()
+
+    def _review_matches_selection(self):
+        source = getattr(self, "_review_source", None)
+        return source is not None and source.matches(self._project(), self.candidate_var.get())
+
     def _write_preview_review_file(self):
         p = self._project()
-        if p is None or not self.candidate_var.get():
+        if not self._review_matches_selection():
             return None
         stem = Path(self.candidate_var.get()).stem
         reviewed_path = p.candidates_reviewed_dir / f"{stem}.merged_preview.reviewed.txt"
@@ -949,12 +970,12 @@ class CombinedReviewTab(HitReviewTab):
         self._sync_to_bleeping()
         self._set_status(f"Markierte Treffer in Allowlist übernommen: {added}")
     def save_reviewed_and_times(self):
+        if not self._review_matches_selection():
+            self._set_status("Bitte die aktuell gewählte Kandidatendatei zuerst auswerten.")
+            return
         self._sync_bleep_params()
         self._recompute_all_hit_windows()
         p = self._project()
-        if p is None or not self.candidate_var.get():
-            self._set_status("Bitte zuerst eine Kandidaten-Datei auswerten.")
-            return
         stem = Path(self.candidate_var.get()).stem
         reviewed_path = p.candidates_reviewed_dir / f"{stem}.reviewed.txt"
         times_path = p.times_dir / f"{stem}.times.txt"
@@ -969,12 +990,12 @@ class CombinedReviewTab(HitReviewTab):
         self._set_status(f"Prüfstand gespeichert: {reviewed_path.name} | Times: {times_path.name}")
 
     def write_range_times_only(self):
+        if not self._review_matches_selection():
+            self._set_status("Bitte die aktuell gewählte Kandidatendatei zuerst auswerten.")
+            return
         self._sync_bleep_params()
         self._recompute_all_hit_windows()
         p = self._project()
-        if p is None or not self.candidate_var.get():
-            self._set_status("Bitte zuerst eine Kandidaten-Datei auswerten.")
-            return
         stem = Path(self.candidate_var.get()).stem
         times_path = p.times_dir / f"{stem}.times.txt"
         times_lines = [f"{hit['begin_ts']} --> {hit['end_ts']}" for hit in self.hits if str(hit['review_status']).strip().lower() in {'bleepen', 'übernommen'}]
@@ -982,8 +1003,8 @@ class CombinedReviewTab(HitReviewTab):
         self._set_status(f"Times-Datei mit Intervallen aktualisiert: {times_path.name}")
 
     def write_times_only(self):
-        # Transitional compatibility wrapper: this review path still writes
-        # range-based .times.txt files for the merged review workflow.
+        # Für die zusammengeführte Prüfung schreibt diese Routine während der Umstellung weiterhin
+        # .times.txt-Dateien mit Zeitintervallen.
         self.write_range_times_only()
 
     def _load_preview_file(self, path: Path, kind: str, meta: dict[str, float], autoplay_from_ms: int | None = None):

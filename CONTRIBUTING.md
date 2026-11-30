@@ -18,7 +18,7 @@ Besonders wichtig sind:
 
 ## Aktueller Workflow-Stand
 
-Der sichtbare Hauptworkflow läuft im Projektstand **1.5.3** vor allem über den Reiter **„Prüfen & Entscheiden“** für den eigentlichen Anonymisierungsprozess. Ergänzend stehen der Reiter **„Schnitt & Kapitel“** für die vorbereitende manuelle Clip-Erzeugung aus Quellvideos, der Reiter **„Titelkarten“** für statische PNG-Karten mit interaktiv positionierbaren Dachzeilen, Titelbox und Logo-Feldern, der erweiterte Reiter **„Medien“** als projektweite Bestandsübersicht sowie zentrale Render-Einstellungen im Reiter **„Einstellungen / Logs“** zur Verfügung.
+Ein Projekt führt durch sechs Schritte: **Aufnahme wählen**, **Ton wählen**, **Transkribieren**, **Namen prüfen**, **Schneiden** und **Ausgeben**. Jede Aufnahme hat ihren eigenen Bearbeitungsstand. Aus ihren Kapiteln entstehen einzelne Filme mit optionalen Titelkarten und Begleittexten.
 
 Beiträge an Bedienlogik, Statusführung, Times-Ableitung, Renderübergabe, Schnittfenster, Arbeitsvideo-Erzeugung und Titelkarten-Export sollten diesen Workflow respektieren.
 
@@ -130,9 +130,6 @@ Lieber eine kleine, saubere und gut erklärte Verbesserung als ein großer, risk
 
 Gerade bei einem Werkzeug für Anonymisierung und datenschutzbezogene Prüfprozesse ist Verlässlichkeit wichtiger als spektakuläre Komplexität.
 
-## Kontakt
+## Rückfragen
 
-Für Rückfragen oder Vorschläge:
-
-**Andreas Ritz**  
-E-Mail: bleepling@email.de
+Für allgemeine Fragen und Vorschläge kannst Du ein Issue mit einem künstlichen Beispiel eröffnen. Verwende für Sicherheitsmeldungen den in [SECURITY.md](SECURITY.md) beschriebenen vertraulichen Weg.

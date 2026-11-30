@@ -2,9 +2,9 @@
 
 Bleepling ist eine lokal laufende Open-Source-Anwendung zur Anonymisierung von Audio- und Videodateien durch gezieltes Bleeping von gesprochenen Klarnamen.
 
-Die Anwendung unterstützt einen nachvollziehbaren Prüf-Workflow: Aus einem Video oder einer Audioquelle werden Transkriptionsdaten erzeugt, daraus Kandidaten für mögliche Namensnennungen abgeleitet, diese werden menschlich geprüft und anschließend in Form einer Times-Datei für den finalen Bleep-Export verwendet.
+Ein Projekt führt durch sechs Schritte: **Aufnahme wählen**, **Ton wählen**, **Transkribieren**, **Namen prüfen**, **Schneiden** und **Ausgeben**. Jede Aufnahme hat ihren eigenen Bearbeitungsstand. Aus ihren Kapiteln entstehen einzelne Filme mit optionalen Titelkarten und Begleittexten.
 
-Seit Version **1.2.1** enthält Bleepling zusätzlich den Reiter **„Titelkarten“**. Seit Version **1.3.0** kommt mit **„Schnitt & Kapitel“** ein weiterer Arbeitsbereich hinzu, mit dem aus vorhandenen Quellvideos zunächst ein Arbeitsvideo gebildet und daraus einzelne Clips für den weiteren Prüf-Workflow erzeugt werden können. Mit Version **1.4.0** wurde insbesondere der Titelkarten-Reiter deutlich ausgebaut und der Reiter **„Einstellungen / Logs“** klarer strukturiert. Version **1.4.1** verbessert zusätzlich den Import und die flexible Übernahme von Teilnehmerlisten im Reiter **„Prüfen & Entscheiden“**. Version **1.5.0** bündelt zahlreiche sichtbare Workflow-Verbesserungen bei **Titelkarten**, **Gezielter Nachbearbeitung**, **Medienübersicht**, **Render-Abbruch**, **Button-/Scroll-Verhalten** und **Einstellungen / Logs**. Version **1.5.1** ergänzt Sicherheitsabfragen, Projektlöschung, interaktive Titelkarten-Positionierung und zentrale Render-Parameter für die gezielte Nachbearbeitung. Version **1.5.2** stellt die echte `words.json`-Erzeugung aus WAV-Dateien wieder her, trennt Audioexporte klarer und macht temporäre Renderdateien unter Windows robuster. Version **1.5.3** integriert das Anwenderhandbuch direkt in die Anwendung und ersetzt ausgelieferte PDF-/DOCX-Fassungen durch eine zentrale Markdown-Quelle mit HTML-Export aus der App.
+Die Änderungen der Version **1.6.0** stehen in den [Versionshinweisen](RELEASE_NOTES_1.6.0.md).
 
 ## Hauptfunktionen
 
@@ -13,13 +13,13 @@ Seit Version **1.2.1** enthält Bleepling zusätzlich den Reiter **„Titelkarte
 - Transkription mit Whisper beziehungsweise faster-whisper
 - Erzeugung und Prüfung zeitgestempelter Kandidaten-Dateien
 - Arbeit mit Blocklist, Allowlist und Teilnehmerlisten
-- kombinierter Prüf- und Entscheidungsworkflow im Reiter **„Prüfen & Entscheiden“**
+- kombinierter Prüf- und Entscheidungsworkflow im Reiter **„Namenslisten und Treffer prüfen“**
 - Erzeugung von Times-Dateien mit Intervallen für gezielte Bleeps
-- neuer Reiter **„Schnitt & Kapitel“** zur Bildung eines Arbeitsvideos, zum manuellen Setzen von Schnittmarken und zur Erzeugung einzelner Clips als neue Projektmedien
+- neuer Reiter **„Rohvideos zusammenfügen und Arbeitsclips erstellen“** zur Bildung eines Arbeitsvideos, zum manuellen Setzen von Schnittmarken und zur Erzeugung einzelner Clips als neue Projektmedien
 - finaler Export gebleepter Video- oder Audiodateien über FFmpeg
 - gezielte Nachbearbeitung bereits erzeugter Medien
 - Vor- und Nachspannbilder mit synchron verlängerter Stille sowie Komma-Unterstützung bei Sekundeneingaben
-- Erstellung von PNG-Titelkarten über den Reiter **„Titelkarten“**
+- Erstellung von PNG-Titelkarten über den Reiter **„Titelkarten gestalten“**
 - zweite Dachzeile / Untertitel sowie mehrzeilige Titelkarten-Layouts mit Live-Vorschau
 - interaktive Titelkarten-Layoutfelder für Dachzeilen, Titelbox und Logos mit Verschieben, Skalieren und mittigem Einrasten
 - projektweite Medienübersicht mit kategorisierten Dateibeständen und abschnittsbezogenem Öffnen der jeweiligen Ordner
@@ -29,7 +29,7 @@ Seit Version **1.2.1** enthält Bleepling zusätzlich den Reiter **„Titelkarte
 
 Bleepling soll helfen, datenschutzrechtlich problematische Namensnennungen in Medien vor einer Veröffentlichung, Weitergabe oder Archivierung kontrolliert zu anonymisieren.
 
-Die Anwendung ist nicht als allgemeine kreative Videoschnittsoftware gedacht, sondern als fachlich orientiertes Werkzeug für einen strukturierten Datenschutz-Workflow. Der Reiter **„Schnitt & Kapitel“** ergänzt diesen Workflow um eine bewusst manuelle, kontrollierbare Vorbereitung größerer Ausgangsmedien. Der Reiter **„Titelkarten“** erweitert ihn zusätzlich um eine einfache, lokal arbeitende Möglichkeit zur Erstellung von Vor- und Nachspannkarten, ohne dafür separate Grafiksoftware zu benötigen.
+Die Anwendung ist nicht als allgemeine kreative Videoschnittsoftware gedacht, sondern als fachlich orientiertes Werkzeug für einen strukturierten Datenschutz-Workflow. Der Reiter **„Rohvideos zusammenfügen und Arbeitsclips erstellen“** ergänzt diesen Workflow um eine bewusst manuelle, kontrollierbare Vorbereitung größerer Ausgangsmedien. Der Reiter **„Titelkarten gestalten“** erweitert ihn zusätzlich um eine einfache, lokal arbeitende Möglichkeit zur Erstellung von Vor- und Nachspannkarten, ohne dafür separate Grafiksoftware zu benötigen.
 
 ## Wichtiger Hinweis
 
@@ -41,13 +41,13 @@ Vor einer Veröffentlichung, Weitergabe oder sonstigen Nutzung anonymisierter Me
 
 Dieses Projekt wird als Open-Source-Software veröffentlicht.
 
-**Lizenz:** MIT
+Für die eigenen Softwarebeiträge gilt die [MIT-Lizenz](LICENSE). Der Copyright-Vermerk bezieht sich auf diese Beiträge. Für fremde Komponenten, Modelle und Inhalte gelten die Bedingungen ihrer jeweiligen Rechteinhaber. Einzelheiten stehen in den [Hinweisen zu Drittkomponenten](THIRD_PARTY_NOTICES.md).
 
 ## Voraussetzungen
 
 Für den vollständigen Funktionsumfang werden insbesondere benötigt:
 
-- Python 3
+- Python 3.13 (getestet unter Windows)
 - Tkinter
 - FFmpeg
 - Pillow
@@ -64,28 +64,29 @@ Für den vollständigen Funktionsumfang werden insbesondere benötigt:
 
 Für GPU-beschleunigte Transkription oder bestimmte Hardware-Setups können zusätzlich NVIDIA-CUDA- und cuDNN-Komponenten erforderlich sein.
 
-Für die eingebettete Vorschau im Reiter **„Schnitt & Kapitel“** wird zusätzlich eine lokal installierte **VLC-/libVLC-Umgebung** benötigt. Bleepling liefert diese Umgebung nicht mit, sondern bindet sie – soweit vorhanden – lokal an.
+Für die eingebettete Vorschau im Reiter **„Rohvideos zusammenfügen und Arbeitsclips erstellen“** wird zusätzlich eine lokal installierte **VLC-/libVLC-Umgebung** benötigt. Bleepling liefert diese Umgebung nicht mit, sondern bindet sie – soweit vorhanden – lokal an.
 
 Diese Komponenten sind **nicht Bestandteil dieses Projekts** und müssen bei Bedarf separat installiert werden.
 
 ## Reiter im Überblick
 
-Der Arbeitsstand **1.5.3** verwendet insbesondere diese sichtbaren Reiter:
+Die sechs nummerierten Reiter führen von der Aufnahme bis zur Ausgabe. Beim Start öffnet Bleepling das letzte Projekt am gespeicherten Arbeitsschritt. Unter **Aufnahme wählen** kannst Du die Quelle abspielen und vorhandene Kapitel direkt bearbeiten. Die **Projektübersicht** verwaltet die Aufnahmen. **Namen prüfen → Projektweit prüfen** durchsucht mehrere Aufnahmen. Unter **Aufträge** findest Du die Warteschlange und die fertigen Filme. Pro Aufnahme wählst Du Sprachspur und Ausgabeton. Gespeicherte Zeitversätze bleiben wirksam. Projekte speichern Entscheidungen und Positionen sofort. Unter **Weitere Werkzeuge** erreichst Du die Einzelfunktionen:
 
-- **Projekt** – Projekt anlegen, laden und vollständige Projektordner nach Sicherheitsabfrage löschen
-- **Medien** – Projektmedien importieren und vorhandene Projektdateien strukturiert überblicken
-- **Schnitt & Kapitel** – Quellvideos sortieren, Arbeitsvideo bilden, manuell schneiden und Clips erzeugen
-- **Prüfen & Entscheiden** – Vorbereitung, Namenslisten, Kandidatenprüfung, Audio-Feinprüfung, Bleep-Parameter und Times-Ableitung
-- **Video & Audio / FFmpeg** – finaler Export gebleepter Video- oder Audiodateien
-- **Gezielte Nachbearbeitung** – zusätzliche Einzel-Bleeps sowie Vor- und Nachspannbilder
-- **Titelkarten** – Erstellung, Vorschau und Export von PNG-Titelkarten
-- **Einstellungen / Logs** – technische Prüfung, Diagnose und Unterstützung bei Installationsschritten
+- **Projekt verwalten** – Projekt anlegen, laden und vollständige Projektordner nach Sicherheitsabfrage löschen
+- **Mediendateien verwalten** – Projektmedien importieren und vorhandene Projektdateien strukturiert überblicken
+- **Rohvideos zusammenfügen und Arbeitsclips erstellen** – Quellvideos sortieren, Arbeitsvideo bilden, manuell schneiden und Clips erzeugen
+- **Namenslisten und Treffer prüfen** – Vorbereitung, Namenslisten, Kandidatenprüfung, Audio-Feinprüfung, Bleep-Parameter und Times-Ableitung
+- **Video oder Audio mit eigenen Einstellungen ausgeben** – finaler Export gebleepter Video- oder Audiodateien
+- **Fertigen Film nachbearbeiten** – zusätzliche Einzel-Bleeps sowie Vor- und Nachspannbilder
+- **Titelkarten gestalten** – Erstellung, Vorschau und Export von PNG-Titelkarten
+- **Gemerkte Schreibweisen …** – gespeicherte Textkorrekturen verwalten
+- **Einstellungen und Protokolle** – technische Prüfung, Diagnose und Unterstützung bei Installationsschritten
 
-Die früheren Reiter **„Bleeping“** und **„Treffer prüfen“** sind im sichtbaren Workflow weiterhin durch den kombinierten Reiter **„Prüfen & Entscheiden“** ersetzt.
+Die früheren Reiter **„Bleeping“** und **„Treffer prüfen“** sind im sichtbaren Workflow weiterhin durch den kombinierten Reiter **„Namenslisten und Treffer prüfen“** ersetzt.
 
 ## Schnitt & Kapitel
 
-Der Reiter **„Schnitt & Kapitel“** ist für die kontrollierte Vorbereitung größerer Quellmedien gedacht. Er ergänzt den bisherigen Direktworkflow, ersetzt ihn aber nicht.
+Der Reiter **„Rohvideos zusammenfügen und Arbeitsclips erstellen“** ist für die kontrollierte Vorbereitung größerer Quellmedien gedacht. Er ergänzt den bisherigen Direktworkflow, ersetzt ihn aber nicht.
 
 Unterstützt werden insbesondere:
 
@@ -96,11 +97,11 @@ Unterstützt werden insbesondere:
 - Anlegen, Aktualisieren und Löschen einzelner Clips
 - Erzeugung ausgewählter oder aller Clips als neue Projektmedien im Projektordner
 
-Wichtig ist dabei: Wer bereits mit fertig vorbereiteten Einzelvideos arbeiten möchte, kann weiterhin direkt im Reiter **„Prüfen & Entscheiden“** einsteigen. Der neue Reiter ist ein zusätzlicher Vorbau und keine Pflichtstufe.
+Wichtig ist dabei: Wer bereits mit fertig vorbereiteten Einzelvideos arbeiten möchte, kann weiterhin direkt im Reiter **„Namenslisten und Treffer prüfen“** einsteigen. Der neue Reiter ist ein zusätzlicher Vorbau und keine Pflichtstufe.
 
 ## Titelkarten
 
-Der Reiter **„Titelkarten“** ist für die Erstellung statischer PNG-Karten im Format **1920 × 1080** gedacht. Diese Karten können insbesondere als Vor- oder Nachspannbilder im weiteren Workflow verwendet werden.
+Der Reiter **„Titelkarten gestalten“** ist für die Erstellung statischer PNG-Karten im Format **1920 × 1080** gedacht. Diese Karten können insbesondere als Vor- oder Nachspannbilder im weiteren Workflow verwendet werden.
 
 Unterstützt werden unter anderem:
 
@@ -121,13 +122,13 @@ Unterstützt werden unter anderem:
 
 Die Live-Vorschau darf Hilfsrahmen, Platzhalter und Bearbeitungslinien anzeigen. Der eigentliche PNG-Export und die Verwendung als Vor- oder Nachspannbild werden dagegen ohne diese Hilfen erzeugt; ohne eigenes Hintergrundbild ist der Ausgabehintergrund weiß.
 
-Im Zusammenspiel mit **„Gezielte Nachbearbeitung“** ist wichtig: Vor- und Nachspannbilder werden dort synchron zum eigentlichen Medium zusammengesetzt. Die vorgeschalteten oder angehängten Bildsegmente verlängern intern auch die Audiospur mit stillen Abschnitten, sodass Bild- und Tonlauf des eigentlichen Videos erhalten bleiben.
+Im Zusammenspiel mit **„Fertigen Film nachbearbeiten“** ist wichtig: Vor- und Nachspannbilder werden dort synchron zum eigentlichen Medium zusammengesetzt. Die vorgeschalteten oder angehängten Bildsegmente verlängern intern auch die Audiospur mit stillen Abschnitten, sodass Bild- und Tonlauf des eigentlichen Videos erhalten bleiben.
 
 Für Schriftarten werden **die lokal auf dem jeweiligen Windows-Rechner verfügbaren Systemschriftarten** genutzt. Bleepling liefert **keine eigenen Font-Dateien** mit. Die Prüfung der Nutzungsrechte verwendeter Schriftarten liegt daher beim jeweiligen Anwender.
 
 ## Einstellungen / Logs
 
-Bleepling enthält einen eigenen Reiter **„Einstellungen / Logs“**. Dort kann die lokale Umgebung geprüft werden. Je nach Projektstand werden insbesondere kontrolliert:
+Bleepling enthält einen eigenen Reiter **„Einstellungen und Protokolle“**. Dort kann die lokale Umgebung geprüft werden. Je nach Projektstand werden insbesondere kontrolliert:
 
 - Python
 - FFmpeg
@@ -144,13 +145,17 @@ Seit Version **1.5.1** enthält dieser Reiter außerdem den Bereich **„Rendern
 - **Audio-Bitrate**: `96k` ist für Sprache meist ausreichend; höhere Werte sind sinnvoll, wenn Musik oder allgemeiner Ton wichtiger ist.
 - **Skalierung**: **„Originalgröße beibehalten“** ist der sichere Standard für die gezielte Nachbearbeitung. `1280 px` erzeugt kleinere Web-Dateien, `1920 px` ist Full-HD-orientiert und kann kleine Quellen unnötig hochskalieren.
 
-Die gezielte Nachbearbeitung übernimmt diese zentralen Renderwerte für Codec, Qualität, Preset, Audio-Bitrate und Skalierung. Die dortigen Fachparameter wie Bleep-Zeiten, Vorlauf, Nachlauf sowie Vor- und Nachspannbild bleiben weiterhin im Reiter **„Gezielte Nachbearbeitung“**.
+Die gezielte Nachbearbeitung übernimmt diese zentralen Renderwerte für Codec, Qualität, Preset, Audio-Bitrate und Skalierung. Die dortigen Fachparameter wie Bleep-Zeiten, Vorlauf, Nachlauf sowie Vor- und Nachspannbild bleiben weiterhin im Reiter **„Fertigen Film nachbearbeiten“**.
 
 Der Bereich dient außerdem dazu, Installationshinweise, sichtbare Einrichtungsbefehle und Hilfetexte für typische Diagnosefälle bereitzustellen oder deren Ausführung lokal vorzubereiten.
 
 Die sichtbare Prüfaktion läuft im aktuellen Stand über einen einzigen klaren Button **„Prüfung ausführen“**. Wenn eine Kontrolle nach Änderungen erneut nötig ist, wird dieselbe Prüfung einfach noch einmal über denselben Button gestartet.
 
 Wichtig ist dabei: Externe Komponenten wie **FFmpeg**, **VLC/libVLC**, **CUDA** oder **cuDNN** werden durch Bleepling nicht mitgeliefert. Die Anwendung prüft nur deren Vorhandensein und unterstützt bei der Einrichtung.
+
+### Leistungs-Selbsttest
+
+Im geöffneten Projekt unter **Einstellungen / Logs → Leistungs-Selbsttest starten und Einstellungen übernehmen** misst Bleepling die lokale Transkription mit dem gewählten Whisper-Modell und den H.264-Export. Es verwendet eine beim ersten Leistungstest auf diesem PC erzeugte deutsche Sprachprobe und ein generiertes 20-Sekunden-Video. Ein fehlendes Sprachmodell wird beim ersten Lauf heruntergeladen. Die Messwerte erscheinen im Detailfeld. Die jeweils schnellste erfolgreich geprüfte Einstellung wird im Projekt gespeichert.
 
 ## Installation
 
@@ -172,13 +177,13 @@ pip install -r requirements.txt
 
 ### 3. FFmpeg separat installieren
 
-FFmpeg muss separat installiert werden und systemweit verfügbar sein oder im PATH liegen.
+Die Windows-Starter bevorzugen die Python-Umgebung im Projektordner `.venv`. FFmpeg und ffprobe können gemeinsam in `.venv\Scripts` liegen oder über den PATH erreichbar sein. Getestet mit FFmpeg 9.1, faster-whisper 1.2.1, CTranslate2 4.9.0 und PyAV 18.1.0.
 
 FFmpeg ist **nicht Bestandteil** dieses Projekts.
 
 ### 4. VLC / libVLC bei Bedarf separat installieren
 
-Für die eingebettete Vorschau im Reiter **„Schnitt & Kapitel“** sollte eine lokal installierte VLC-/libVLC-Umgebung vorhanden sein.
+Für die eingebettete Vorschau im Reiter **„Rohvideos zusammenfügen und Arbeitsclips erstellen“** sollte eine lokal installierte VLC-/libVLC-Umgebung vorhanden sein.
 
 Auch diese Komponente ist **nicht Bestandteil** dieses Projekts.
 
@@ -221,30 +226,41 @@ python -m bleepling.app
 
 ## Typischer Arbeitsablauf
 
-### Direktworkflow mit bereits vorbereiteten Einzelvideos
+### Fortbildung mit mehreren Aufnahmen
+
+1. Unter **Aufnahme wählen** den Stand pro Aufnahme prüfen, die Quelle kurz abspielen und in **Ton wählen** die gewünschte Spur anhören.
+2. Unter **Transkribieren** ausgeschlossene Namen prüfen und bei Bedarf aus einer früheren Aufnahme vorschlagen lassen. Die Ausschlussliste gilt standardmäßig für das Projekt. Die laufende Transkription zeigt Prozentwert und Fortschrittsbalken.
+3. Schreibweisen im Transkript korrigieren. In **Namen prüfen** die Fundstellen im Satzkontext anhören und entscheiden, welche hörbar bleiben.
+4. Unter **Schneiden** Abschnitte abgrenzen und die gewünschten Abschnitte als Filme kennzeichnen.
+5. In **Ausgeben** einen Film auswählen, gegebenenfalls umbenennen und ihm eine Titelkarte mit gemeinsamer Projektvorlage und eigener Anzeigedauer zuordnen. Anfang und Ende lassen sich direkt in der Filmvorschau kontrollieren.
+6. Gewünschte Filme markieren und **Markierte Filme ausgeben** wählen. Das optionale TXT liegt neben dem Film im Ausgabeordner der Aufnahme. **Text exportieren …** erstellt unabhängig davon eine HTML-Lesefassung pro ausgewähltem Film. Für die nächste Aufnahme wieder in **Aufnahme wählen** einsteigen.
+
+Der [Einstieg im Benutzerhandbuch](docs/Bleepling_Benutzerhandbuch.md#erste-aufnahme) beschreibt die Schritte mit Bildschirmabbildungen. Der Kurztest läuft mit der Projekt-Python-Laufzeit über `python tests/run_short_project.py`. Er verwendet vier kurze synthetische Aufnahmen, ein separates temporäres Projekt und ein Zeitlimit von 150 Sekunden. Der zusätzliche Whisper-Test verwendet ein lokal verfügbares tiny-Modell.
+
+### Werkzeuge für vorbereitete Einzelvideos
 
 1. Projekt anlegen oder laden
 2. Video oder WAV-Datei importieren
-3. im Reiter **„Prüfen & Entscheiden“** eine WAV erzeugen, falls nur ein Video vorliegt
+3. im Reiter **„Namenslisten und Treffer prüfen“** eine WAV erzeugen, falls nur ein Video vorliegt
 4. `words.json` aus WAV erzeugen
 5. Kandidaten-Datei erzeugen
 6. Blocklist, Allowlist und Teilnehmerlisten pflegen, falls sinnvoll; Teilnehmerlisten können dabei als Nachnamen, Vornamen oder in kombinierter Form übernommen werden
 7. Kandidaten auswerten, Treffer im Audio prüfen und erforderlichenfalls feinjustieren
-8. Bleep-Parameter im Reiter **„Prüfen & Entscheiden“** festlegen und anwenden
+8. Bleep-Parameter im Reiter **„Namenslisten und Treffer prüfen“** festlegen und anwenden
 9. Times-Datei mit Intervallen ableiten
-10. bei Bedarf im Reiter **„Titelkarten“** eine Vor- oder Nachspannkarte erzeugen
-11. gebleepte Audio- oder Videodatei über **„Video & Audio / FFmpeg“** exportieren
+10. bei Bedarf im Reiter **„Titelkarten gestalten“** eine Vor- oder Nachspannkarte erzeugen
+11. gebleepte Audio- oder Videodatei über **„Video oder Audio mit eigenen Einstellungen ausgeben“** exportieren
 12. Ergebnis manuell kontrollieren
 
 ### Erweiterter Workflow über „Schnitt & Kapitel“
 
 1. Projekt anlegen oder laden
 2. Quellvideos importieren
-3. im Reiter **„Schnitt & Kapitel“** Quellvideos sortieren
+3. im Reiter **„Rohvideos zusammenfügen und Arbeitsclips erstellen“** Quellvideos sortieren
 4. Arbeitsvideo aus der Auswahl bilden oder vorhandenes Arbeitsvideo wiederverwenden
 5. im Schnittfenster Start- und Endmarken setzen
 6. Clips anlegen und erzeugen
-7. erzeugte Clips anschließend wie normale Projektmedien im Reiter **„Prüfen & Entscheiden“** weiterverarbeiten
+7. erzeugte Clips anschließend wie normale Projektmedien im Reiter **„Namenslisten und Treffer prüfen“** weiterverarbeiten
 8. danach wie gewohnt Times-Datei ableiten und final exportieren
 
 ## Unterstützte Eingaben
@@ -267,7 +283,7 @@ python -m bleepling.app
 - DOCX
 - PDF
 
-Im Reiter **„Prüfen & Entscheiden“** können importierte Teilnehmerlisten wahlweise als **Nachnamen**, **Vornamen** oder in kombinierter Form in die Blocklist-Vorlage übernommen werden. Ein zusätzlicher Button **„Akt.“** baut die zuletzt importierte Teilnehmerliste mit den aktuell gesetzten Optionen erneut auf, ohne manuelle Blocklist-Einträge zu überschreiben.
+Im Reiter **„Namenslisten und Treffer prüfen“** können importierte Teilnehmerlisten wahlweise als **Nachnamen**, **Vornamen** oder in kombinierter Form in die Blocklist-Vorlage übernommen werden. Ein zusätzlicher Button **„Akt.“** baut die zuletzt importierte Teilnehmerliste mit den aktuell gesetzten Optionen erneut auf, ohne manuelle Blocklist-Einträge zu überschreiben.
 
 ### Titelkarten-bezogene Eingaben
 
@@ -278,9 +294,10 @@ Im Reiter **„Prüfen & Entscheiden“** können importierte Teilnehmerlisten w
 
 ## Projektstruktur
 
-Im Projektstand 1.5.3 werden unter anderem diese projektbezogenen Pfade verwendet:
+Zum Projekt gehören unter anderem folgende Verzeichnisse und Dateien:
 
 - `01_input/video`
+- `01_input/audio`
 - `02_transcription/wav`
 - `02_transcription/json`
 - `03_processing/04_cutting/working_video`
@@ -289,6 +306,7 @@ Im Projektstand 1.5.3 werden unter anderem diese projektbezogenen Pfade verwende
 - `04_output/titlecards`
 - `99_config/app_state.json`
 - `99_config/titlecards_state.json`
+- `99_config/aufnahmen.sqlite3`
 
 Fehlende neue Projektordner werden beim Laden bestehender Projekte nach Möglichkeit automatisch ergänzt, damit ältere Projekte weiterhin verwendet werden können.
 
@@ -305,7 +323,7 @@ Die zentrale Benutzerdokumentation liegt als Markdown-Datei im Projekt vor:
 - `docs/Bleepling_Benutzerhandbuch.md`
 - `docs/INSTALLATION_WINDOWS_FUER_ABSOLUTE_ANFAENGER.md`
 
-Zusätzlich ist das Handbuch direkt in die Anwendung integriert. Über den Button **„Handbuch öffnen“** kann es in der laufenden App angezeigt, durchsucht und bei Bedarf als HTML exportiert werden.
+Zusätzlich ist das Handbuch direkt in die Anwendung integriert. Über den Button **„Hilfe“** kann es in der laufenden App angezeigt, durchsucht und vollständig oder kapitelweise als HTML, DOCX oder PDF exportiert werden.
 
 Für Menschen ohne Entwicklerhintergrund gibt es zusätzlich eine besonders kleinschrittige Installationsanleitung:
 
@@ -317,9 +335,8 @@ PDF- oder DOCX-Fassungen gehören seit **1.5.3** nicht mehr zum offiziellen Rele
 
 Beiträge, Fehlermeldungen und Verbesserungsvorschläge sind willkommen.
 
-Weitere Hinweise folgen in einer separaten Datei `CONTRIBUTING.md`.
+Hinweise für Beiträge stehen in [CONTRIBUTING.md](CONTRIBUTING.md). Für vertrauliche Sicherheitsmeldungen gilt der [Meldeweg in SECURITY.md](SECURITY.md).
 
 ## Kontakt
 
-Andreas Ritz  
-E-Mail: bleepling@email.de
+Projektadresse: bleepling@email.de

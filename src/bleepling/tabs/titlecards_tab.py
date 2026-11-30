@@ -1,11 +1,17 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
+from bleepling.utils.scroll_hint import install_scroll_hint
+from bleepling.utils.window_placement import AnchoredDialog
+from bleepling.services.export_cards import image_hint
 import tkinter as tk
 import tkinter.font as tkfont
 from pathlib import Path
+
+from bleepling.utils.file_io import atomic_write_text, staged_output
 from tkinter import filedialog, messagebox, ttk
 
 from PIL import Image, ImageDraw, ImageFont, ImageTk
@@ -21,6 +27,7 @@ COLORS = {
     "Grün": "#007A4D",
     "Blau": "#1D4ED8",
     "Hellgrau": "#D1D5DB",
+    "Transparent": None,
 }
 
 ALIGNMENTS = {
@@ -255,9 +262,11 @@ def fit_text_block(
 
 
 class TitleCardsTab(ttk.Frame):
-    def __init__(self, master, app):
+    def __init__(self, master, app, *, film_title=None, layout=None):
         super().__init__(master)
         self.app = app
+        self.film_title = film_title
+        self.film_layout = layout
         self._suspend_preview_updates = False
         self.background_image = None
         self.background_image_path = ""
@@ -324,7 +333,8 @@ class TitleCardsTab(ttk.Frame):
 
         self._build_ui()
         self._bind_events()
-        self.reset_demo(initial=True)
+        if not self.load_state():
+            self.reset_demo(initial=True)
 
     def _request_preview_update(self):
         if self._suspend_preview_updates:
@@ -349,14 +359,26 @@ class TitleCardsTab(ttk.Frame):
 
         self.ctrl_inner.bind("<Configure>", lambda e: self.ctrl_canvas.configure(scrollregion=self.ctrl_canvas.bbox("all")))
         self.ctrl_canvas.create_window((0, 0), window=self.ctrl_inner, anchor="nw")
+        left_wrap.rowconfigure(0, weight=1)
+        self.ctrl_canvas.grid(row=0, column=0, sticky="nsew")
+        self.ctrl_scroll.grid(row=0, column=1, rowspan=2, sticky="ns")
         self.ctrl_canvas.configure(yscrollcommand=self.ctrl_scroll.set)
-
-        self.ctrl_canvas.pack(side="left", fill="y", expand=False)
-        self.ctrl_scroll.pack(side="right", fill="y")
+        self.ctrl_canvas.bind("<Map>", install_scroll_hint, add="+")
 
         ttk.Label(self.ctrl_inner, text="Titelkarten", font=("Segoe UI", 15, "bold")).pack(anchor="w", pady=(0, 6))
 
         self._add_file_section("Grundlayout", "Ganzflächiges Hintergrundbild", self.choose_background, self.clear_background)
+        if self.film_title is None:
+            size_note = ttk.Label(self.ctrl_inner, wraplength=470)
+            size_note.pack(anchor="w", pady=(2, 6))
+            def refresh_size(_event=None):
+                cat = getattr(self.app, "catalogue", None)
+                key = cat.pref("active") if cat else ""
+                rec = cat.recording(int(key)) if key else None
+                scale = cat.project.read_settings().get("render_scale", "") if cat else ""
+                size_note.configure(text=image_hint(rec, scale))
+            self.bind("<Map>", refresh_size, add="+")
+            refresh_size()
         ttk.Checkbutton(self.ctrl_inner, text="Hintergrundbild als Grundlayout verwenden", variable=self.use_background_var, command=self.update_preview).pack(anchor="w", pady=(2, 2))
         ttk.Checkbutton(self.ctrl_inner, text="Generierte Logos unten zusätzlich anzeigen", variable=self.show_footer_var, command=self.update_preview).pack(anchor="w", pady=(0, 8))
 
@@ -374,7 +396,8 @@ class TitleCardsTab(ttk.Frame):
         ttk.Checkbutton(subtitle_style_row, text="Kursiv 2. Dachzeile", variable=self.subtitle_italic_var, command=self.update_preview).pack(side="left", padx=(16, 0))
         ttk.Checkbutton(subtitle_style_row, text="2. Dachzeile ausblenden", variable=self.subtitle_hidden_var, command=self.update_preview).pack(side="left", padx=(16, 0))
 
-        ttk.Label(self.ctrl_inner, text="Titel", font=("Segoe UI", 10, "bold")).pack(anchor="w", pady=(8, 2))
+        caption = "Text in der Titelbox · Enter für eine neue Zeile" if self.film_title is not None else "Titel"
+        ttk.Label(self.ctrl_inner, text=caption, font=("Segoe UI", 10, "bold")).pack(anchor="w", pady=(8, 2))
         self.title_text = tk.Text(self.ctrl_inner, width=44, height=4, wrap="word")
         self.title_text.pack(fill="x")
         self.title_text.insert("1.0", "")
@@ -415,15 +438,18 @@ class TitleCardsTab(ttk.Frame):
         self._add_file_section("Logos", "Logo links unten", self.choose_left_logo, self.clear_left_logo)
         self._add_file_section(None, "Partnerlogo rechts unten", self.choose_partner_logo, self.clear_partner_logo)
 
-        ttk.Label(self.ctrl_inner, text="Export", font=("Segoe UI", 10, "bold")).pack(anchor="w", pady=(8, 2))
-        self._add_entry("Export-Dateiname", self.export_name_var, pady=(0, 2))
-        ttk.Label(self.ctrl_inner, text="Vorschlag aus den ersten 30 Zeichen des Titels. Der Name bleibt frei editierbar.", wraplength=390, foreground="#4b5563").pack(anchor="w", pady=(0, 8))
+        if self.film_title is None:
+            ttk.Label(self.ctrl_inner, text="Export", font=("Segoe UI", 10, "bold")).pack(anchor="w", pady=(8, 2))
+            self._add_entry("Export-Dateiname", self.export_name_var, pady=(0, 2))
+            ttk.Label(self.ctrl_inner, text="Vorschlag aus den ersten 30 Zeichen des Titels. Der Name bleibt frei editierbar.", wraplength=390, foreground="#4b5563").pack(anchor="w", pady=(0, 8))
 
-        btn_row = ttk.Frame(self.ctrl_inner)
-        btn_row.pack(fill="x", pady=(4, 4))
-        ttk.Button(btn_row, text="In Projekt exportieren", command=self.export_to_project).pack(side="left")
-        ttk.Button(btn_row, text="PNG exportieren unter …", command=self.export_png).pack(side="left", padx=(8, 0))
-        ttk.Button(btn_row, text="Zurücksetzen", command=self.reset_demo).pack(side="left", padx=(8, 0))
+            ttk.Button(self.ctrl_inner, text="Als gemeinsame Titelkarte verwenden",
+                       command=self.use_film_template).pack(anchor="w", pady=3)
+            btn_row = ttk.Frame(self.ctrl_inner)
+            btn_row.pack(fill="x", pady=(4, 4))
+            ttk.Button(btn_row, text="In Projekt exportieren", command=self.export_to_project).pack(side="left")
+            ttk.Button(btn_row, text="PNG exportieren unter …", command=self.export_png).pack(side="left", padx=(8, 0))
+            ttk.Button(btn_row, text="Zurücksetzen", command=self.reset_demo).pack(side="left", padx=(8, 0))
 
         ttk.Label(self.ctrl_inner, textvariable=self.status_var, wraplength=390, foreground="#4b5563").pack(anchor="w", pady=(4, 8))
 
@@ -431,7 +457,7 @@ class TitleCardsTab(ttk.Frame):
 
         self.preview_canvas = tk.Canvas(right_wrap, highlightthickness=0, background="#f3f4f6")
         self.preview_canvas.grid(row=1, column=0, sticky="nsew")
-        self.preview_canvas.bind("<Configure>", lambda _e: self._request_preview_update())
+        self.preview_canvas.bind("<Configure>", lambda _e: self.update_preview(save=False))
         self.preview_canvas.bind("<Button-1>", self._on_preview_mouse_down)
         self.preview_canvas.bind("<B1-Motion>", self._on_preview_mouse_drag)
         self.preview_canvas.bind("<ButtonRelease-1>", self._on_preview_mouse_up)
@@ -551,21 +577,27 @@ class TitleCardsTab(ttk.Frame):
         return out_dir
 
     def _load_img(self, path: str):
-        if path and Path(path).exists():
-            return Image.open(path).convert("RGBA")
+        if path:
+            image = Path(path)
+            state = self._state_path()
+            if not image.is_absolute() and state and (state.parent / image).is_file():
+                image = state.parent / image
+            if image.is_file():
+                with Image.open(image) as source:
+                    return source.convert("RGBA")
         return None
 
-    def load_state(self):
+    def load_state(self, *, redraw=True):
         path = self._state_path()
-        if not path or not path.exists():
+        if self.film_layout is None and (not path or not path.exists()):
             return
         try:
             self._suspend_preview_updates = True
-            data = json.loads(path.read_text(encoding="utf-8"))
+            data = self.film_layout if self.film_layout is not None else json.loads(path.read_text(encoding="utf-8"))
             self.reihe_var.set(data.get("reihe", ""))
             self.subtitle_var.set(data.get("subtitle", ""))
             self.title_text.delete("1.0", "end")
-            self.title_text.insert("1.0", data.get("titel", ""))
+            self.title_text.insert("1.0", self.film_title if self.film_title is not None else data.get("titel", ""))
             self.use_background_var.set(bool(data.get("use_background", False)))
             self.show_footer_var.set(bool(data.get("show_footer", True)))
             self.show_title_box_var.set(bool(data.get("show_title_box", True)))
@@ -620,14 +652,15 @@ class TitleCardsTab(ttk.Frame):
         finally:
             self._suspend_preview_updates = False
         if self.status_var.get() == "Titelkarten-Stand geladen.":
-            self.update_preview()
+            if redraw:
+                self.update_preview(save=False)
+            return True
 
     def save_state(self):
         path = self._state_path()
         if not path:
             return
         try:
-            path.parent.mkdir(parents=True, exist_ok=True)
             data = {
                 "reihe": self.reihe_var.get(),
                 "subtitle": self.subtitle_var.get(),
@@ -677,7 +710,12 @@ class TitleCardsTab(ttk.Frame):
                 "partner_logo_path": self.partner_logo_path,
                 "export_filename": self.export_name_var.get(),
             }
-            path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+            if self.film_title is not None:
+                self.film_layout = data
+                return True
+            path.parent.mkdir(parents=True, exist_ok=True)
+            atomic_write_text(path, json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+            return True
         except Exception as exc:
             self.status_var.set(f"Speichern des Titelkarten-Status fehlgeschlagen: {exc}")
 
@@ -982,13 +1020,31 @@ class TitleCardsTab(ttk.Frame):
         self.save_state()
         return "break"
 
-    def render_image(self, show_placeholders: bool = True):
+    def use_film_template(self):
+        if not self.app.catalogue:
+            return
+        if self.save_state():
+            self.app.catalogue.remember("film-titelvorlage", "1")
+            self.status_var.set("Vorlage gespeichert. In Schritt 6 jetzt „Markierte Filme ausgeben“ wählen.")
+
+    def film_card(self, title):
+        image = self.render_image(show_placeholders=False, film_title=title).convert("RGB")
+        fingerprint = hashlib.sha256(image.tobytes()).hexdigest()
+        target = self.app.project.config_dir / "film-titelkarten" / (fingerprint + ".png")
+        if not target.exists():
+            with staged_output(target) as pending:
+                image.save(pending, format="PNG")
+        return target
+
+    def render_image(self, show_placeholders: bool = True, *, film_title=None):
         base_bg = "#F3F4F6" if show_placeholders else "#FFFFFF"
         img = Image.new("RGBA", (CANVAS_W, CANVAS_H), base_bg)
         draw = ImageDraw.Draw(img)
 
         title_box = self._layout_box("title_box")
         title_box_x, title_box_y, title_box_right, title_box_bottom = title_box
+        box_color = COLORS[self.box_color_var.get()]
+        draw_box = self.show_title_box_var.get() and box_color is not None
         title_box_w = title_box_right - title_box_x
         title_box_h = title_box_bottom - title_box_y
         header_box = self._layout_box("header")
@@ -1010,12 +1066,12 @@ class TitleCardsTab(ttk.Frame):
             draw.rectangle((0, 0, CANVAS_W, CANVAS_H), fill=base_bg)
             if show_placeholders:
                 draw.rounded_rectangle((70, 70, CANVAS_W - 70, CANVAS_H - 70), radius=20, outline="#E5E7EB", width=2)
-            if show_placeholders and self.show_title_box_var.get():
+            if show_placeholders and draw_box:
                 draw.rounded_rectangle(title_box, radius=18, outline="#E5E7EB", width=2, fill="#FAFAFA")
 
         header_text = self.reihe_var.get().strip()
         subtitle_text = self.subtitle_var.get().strip()
-        title_text = self.title_text.get("1.0", "end-1c").strip()
+        title_text = self.title_text.get("1.0", "end-1c").strip() if film_title is None else film_title
 
         header_font = load_font(
             self.font_var.get(),
@@ -1034,11 +1090,10 @@ class TitleCardsTab(ttk.Frame):
         header_color = COLORS[self.header_color_var.get()]
         subtitle_color = COLORS[self.subtitle_color_var.get()]
         title_color = COLORS[self.title_color_var.get()]
-        box_color = COLORS[self.box_color_var.get()]
         align = ALIGNMENTS[self.align_var.get()]
 
-        header_hidden = self.header_hidden_var.get()
-        subtitle_hidden = self.subtitle_hidden_var.get()
+        header_hidden = self.header_hidden_var.get() or header_color is None
+        subtitle_hidden = self.subtitle_hidden_var.get() or subtitle_color is None
 
         if header_text and not header_hidden:
             header_bbox = draw.textbbox((0, 0), header_text, font=header_font)
@@ -1074,10 +1129,10 @@ class TitleCardsTab(ttk.Frame):
         elif show_placeholders and not subtitle_hidden:
             self._draw_neutral_text_slot(draw, subtitle_box, "Zweite Dachzeile / Untertitel")
 
-        if self.show_title_box_var.get():
+        if draw_box:
             draw.rounded_rectangle(title_box, radius=16, fill=box_color)
 
-        if title_text:
+        if title_text and title_color is not None:
             title_font, title_lines, fitted_size = fit_text_block(
                 draw=draw,
                 text=title_text,
@@ -1142,7 +1197,7 @@ class TitleCardsTab(ttk.Frame):
 
         return img
 
-    def update_preview(self):
+    def update_preview(self, *, save=True):
         try:
             img = self.render_image(show_placeholders=True).convert("RGB")
             canvas_w = max(400, self.preview_canvas.winfo_width())
@@ -1163,7 +1218,8 @@ class TitleCardsTab(ttk.Frame):
             self._draw_preview_layout_handles()
             self.preview_canvas.configure(scrollregion=(0, 0, canvas_w, canvas_h))
 
-            self.save_state()
+            if save:
+                self.save_state()
             self.status_var.set("Vorschau aktualisiert.")
         except Exception as exc:
             self.status_var.set(f"Vorschaufehler: {exc}")
@@ -1172,6 +1228,8 @@ class TitleCardsTab(ttk.Frame):
         self.reihe_var.set("")
         self.subtitle_var.set("")
         self.title_text.delete("1.0", "end")
+        if self.film_title is not None:
+            self.title_text.insert("1.0", self.film_title)
         self.background_image = None
         self.background_image_path = ""
         self.left_logo = None
@@ -1239,7 +1297,8 @@ class TitleCardsTab(ttk.Frame):
                 self.status_var.set("Export abgebrochen.")
                 return
             img = self.render_image(show_placeholders=False).convert("RGB")
-            img.save(path, format="PNG")
+            with staged_output(Path(path)) as pending:
+                img.save(pending, format="PNG")
             self.status_var.set(f"PNG exportiert: {os.path.basename(path)}")
         except Exception as exc:
             self.status_var.set(f"Exportfehler: {exc}")
@@ -1247,10 +1306,9 @@ class TitleCardsTab(ttk.Frame):
 
     def _confirm_project_overwrite(self, target: Path) -> bool:
         result = {"overwrite": False}
-        win = tk.Toplevel(self)
+        win = AnchoredDialog(self, kind="titlecards_tab._confirm_project_overwrite")
         win.title("Titelkarte überschreiben?")
         win.transient(self.winfo_toplevel())
-        win.resizable(False, False)
         win.grab_set()
 
         frame = ttk.Frame(win, padding=18)
@@ -1290,11 +1348,6 @@ class TitleCardsTab(ttk.Frame):
         ttk.Button(btn_row, text="Ja, überschreiben", command=lambda: close(True)).pack(side="right", padx=(0, 8))
         win.protocol("WM_DELETE_WINDOW", lambda: close(False))
 
-        win.update_idletasks()
-        root = self.winfo_toplevel()
-        x = root.winfo_rootx() + max(0, (root.winfo_width() - win.winfo_width()) // 2)
-        y = root.winfo_rooty() + max(0, (root.winfo_height() - win.winfo_height()) // 2)
-        win.geometry(f"+{x}+{y}")
         win.wait_window()
         return result["overwrite"]
 
@@ -1316,7 +1369,8 @@ class TitleCardsTab(ttk.Frame):
                     self.status_var.set("Export abgebrochen: Datei existiert bereits.")
                     return
             img = self.render_image(show_placeholders=False).convert("RGB")
-            img.save(target, format="PNG")
+            with staged_output(Path(target)) as pending:
+                img.save(pending, format="PNG")
             self.status_var.set(f"In Projekt exportiert: {target.name}")
         except Exception as exc:
             self.status_var.set(f"Export ins Projekt fehlgeschlagen: {exc}")

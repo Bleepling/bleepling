@@ -1,5 +1,3 @@
 @echo off
-cd /d "%~dp0"
-set "PYTHONPATH=%cd%\src"
-start "" /b pythonw -m bleepling.app
-exit
+start "" wscript.exe "%~dp0start_bleepling.vbs"
+exit /b

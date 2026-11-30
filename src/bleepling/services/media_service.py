@@ -4,6 +4,8 @@ import shutil
 from datetime import datetime
 from pathlib import Path
 
+from bleepling.utils.file_io import staged_output
+
 from bleepling.models.media_item import MediaItem
 from bleepling.models.project import Project
 from bleepling.utils.file_types import AUDIO_EXTENSIONS, VIDEO_EXTENSIONS, ALL_MEDIA_EXTENSIONS
@@ -49,10 +51,17 @@ class MediaService:
             if not source.exists() or not source.is_file():
                 continue
             target_dir = self._select_target_dir(project, source)
-            target_path = self._get_nonconflicting_target(target_dir / source.name)
-            shutil.copy2(source, target_path)
-            copied_targets.append(target_path)
+            copied_targets.append(self.copy_to_dir(source, target_dir))
         return copied_targets
+
+    def copy_to_dir(self, source: Path, directory: Path) -> Path:
+        desired = directory / source.name
+        if desired.resolve() == source.resolve():
+            return desired
+        target = self._get_nonconflicting_target(desired)
+        with staged_output(target, allow_empty=True) as pending:
+            shutil.copy2(source, pending)
+        return target
 
     def _select_target_dir(self, project: Project, source: Path) -> Path:
         ext = source.suffix.lower()

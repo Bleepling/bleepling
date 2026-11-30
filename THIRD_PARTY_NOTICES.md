@@ -6,7 +6,7 @@ Diese Übersicht dient der Transparenz. Sie ersetzt nicht die jeweils maßgeblic
 
 ## Grundsatz
 
-Bleepling selbst wird unter der **MIT-Lizenz** veröffentlicht.
+Der Copyright-Vermerk in der **MIT-Lizenz** bezieht sich auf die eigenen Softwarebeiträge zu Bleepling. Die Rechte an Fremdcode, Modellgewichten, Wörterbüchern und Medien Dritter liegen bei den jeweiligen Rechteinhabern. Das Öffnen oder Bearbeiten einer Aufnahme in Bleepling ändert die Rechte an dieser Aufnahme und ihren Inhalten nicht.
 
 Einige für den Betrieb oder Teilfunktionen erforderliche Komponenten stammen von Drittanbietern und unterliegen deren jeweiligen Lizenzen.
 
@@ -15,6 +15,14 @@ Dabei ist besonders zu unterscheiden zwischen:
 - **Python-Bibliotheken**, die typischerweise über `pip` installiert werden
 - **externen Systemkomponenten**, die von Bleepling genutzt oder geprüft, aber **nicht mit dem Projekt ausgeliefert** werden
 
+## Vogelgrafiken
+
+Die Idee und die Gestaltungsvorgaben für die Bleepling-Vögel stammen vom Projektinitiator. Die grafische Umsetzung erfolgte mit generativer KI von OpenAI. Die Programmsymbole beruhen auf diesen Motiven.
+
+## Sprachprobe des Leistungstests
+
+Beim ersten Leistungstest erzeugt die auf dem PC installierte deutsche Windows-Sprachsynthese eine kurze Probe aus zwei Beispielsätzen. Bleepling speichert sie im lokalen Benutzerverzeichnis und verwendet sie bei weiteren Tests erneut.
+
 ## Python-Bibliotheken
 
 Nach aktuellem Projektstand werden insbesondere folgende Python-Pakete verwendet oder unterstützt:
@@ -22,7 +30,11 @@ Nach aktuellem Projektstand werden insbesondere folgende Python-Pakete verwendet
 ### Pillow
 - Zweck: Bildverarbeitung und grafische Funktionen
 - Projekt: Pillow
-- Lizenz: HPND
+- Lizenz der lokal geprüften Paketfassung laut Paketmetadaten: MIT-CMU. Für andere Fassungen gilt der jeweils mitgelieferte Lizenztext.
+
+### PyAV, spaCy und deutsches Sprachmodell
+
+PyAV wird für das Lesen von Mediendaten verwendet. Das Python-Paket nennt BSD-3-Clause, die eingebundenen Multimedia-Bibliotheken haben eigene Lizenzbedingungen. spaCy und das deutsche Modell de_core_news_sm dienen der lokalen Namenserkennung. Beide installierten Pakete nennen MIT. Die Installation bezieht diese Pakete separat. Die Herkunfts- und Lizenzhinweise in den jeweiligen Paketen gelten weiterhin.
 
 ### faster-whisper
 - Zweck: Transkription
@@ -106,8 +118,14 @@ Folgende Komponenten werden von Bleepling nach der derzeit vorgesehenen Veröffe
 
 Bleepling bietet insoweit nur Unterstützung bei Prüfung, Diagnose und Einrichtung.
 
-## Maßgeblichkeit der Original-Lizenzen
+## Ergänzende Namensprüfung
 
-Für alle genannten Drittanbieter-Komponenten gelten die jeweiligen Original-Lizenztexte und Projektangaben.
+Optional spricht Bleepling die lokale HTTP-Schnittstelle von Ollama an. Ollama und die vom Anwender installierten Modellgewichte werden separat bezogen und unterliegen ihren jeweiligen Lizenzbedingungen. Bleepling lädt für diese Funktion keine Modelle herunter. [Projekt Ollama](https://github.com/ollama/ollama)
 
-Wer Bleepling weiterverbreitet, verändert oder in eigene Umgebungen integriert, sollte zusätzlich prüfen, ob weitere Drittkomponenten verwendet werden und ob diese Übersicht aktualisiert werden muss.
+## Rechtschreibprüfung
+
+Spylls liest lokale Hunspell-Wörterbücher. Die englischen Wörterbuchdaten sind im Python-Paket enthalten. Das deutsche Wörterbuch wird aus einer vorhandenen LibreOffice- oder Hunspell-Installation geladen. [Spylls und Lizenzhinweise](https://github.com/zverok/spylls)
+
+## Geltungsbereich dieser Hinweise
+
+Diese Übersicht beschreibt die Komponenten, die Bleepling in dieser Version verwendet oder optional einbindet. Für die Pflege dieser Angaben ist das Bleepling-Projekt verantwortlich. Welche Nutzungsrechte für eine einzelne Drittkomponente gelten, ergibt sich aus dem Lizenztext ihrer jeweiligen Version.

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from importlib import metadata
 import importlib.util
 import os
 import shutil
@@ -23,11 +24,7 @@ class EnvironmentService:
     COMMON_CUDA_BASES = [
         Path(r"C:/Program Files/NVIDIA GPU Computing Toolkit/CUDA"),
         Path(r"C:/Program Files/NVIDIA/CUDNN"),
-        Path(r"C:/Program Files/"),
-        Path(r"C:/ProgramData"),
-        Path.home() / "AppData/Local/Programs",
         Path.home() / ".lmstudio/extensions/backends/vendor",
-        Path.home() / ".docker/bin",
     ]
 
     COMMON_VLC_DIRS = [
@@ -60,7 +57,8 @@ class EnvironmentService:
                 progress_callback(item)
 
         collect(self._diagnose_python())
-        collect(self._diagnose_ffmpeg())
+        for binary in ("ffmpeg", "ffprobe"):
+            collect(self._diagnose_ffmpeg(binary))
         collect(self._diagnose_vlc_python_module())
 
         vlc_runtime_items = self._diagnose_vlc_runtime()
@@ -90,7 +88,7 @@ class EnvironmentService:
                 path = Path(str(raw)).expanduser()
             except Exception:
                 continue
-            if path.exists():
+            if path.is_dir():
                 key = str(path).lower()
                 if key not in seen:
                     seen.add(key)
@@ -99,7 +97,7 @@ class EnvironmentService:
             if not base.exists():
                 continue
             try:
-                matches = list(base.rglob("cublas64_12.dll"))
+                matches = sorted(base.rglob("cublas64_*.dll"), reverse=True)
             except Exception:
                 matches = []
             for match in matches[:20]:
@@ -114,7 +112,7 @@ class EnvironmentService:
         env = os.environ.copy()
         path_entries = env.get("PATH", "").split(os.pathsep) if env.get("PATH") else []
         normalized = {p.lower() for p in path_entries if p}
-        for path in self.get_recommended_cuda_paths(extra_cuda_paths):
+        for path in reversed(self.get_recommended_cuda_paths(extra_cuda_paths)):
             text = str(path)
             if text.lower() not in normalized:
                 path_entries.insert(0, text)
@@ -132,7 +130,8 @@ class EnvironmentService:
         )
 
     def get_install_command(self) -> str:
-        py = shutil.which("python") or sys.executable or "python"
+        py = Path(sys.executable).with_name("python.exe") if os.name == "nt" else Path(sys.executable)
+        requirements = Path(__file__).resolve().parents[3] / "requirements.txt"
         return (
             "where winget >nul 2>nul\n"
             "if %errorlevel%==0 (\n"
@@ -141,7 +140,7 @@ class EnvironmentService:
             "  echo winget wurde nicht gefunden. Bitte VLC manuell von VideoLAN installieren.\n"
             ")\n"
             f'"{py}" -m pip install -U pip setuptools wheel\n'
-            f'"{py}" -m pip install -U faster-whisper ctranslate2 openpyxl python-docx pdfplumber pypdf PyPDF2 python-vlc'
+            f'"{py}" -m pip install -r "{requirements}"'
         )
 
     def get_path_command(self, extra_cuda_paths: Iterable[str] | None = None) -> str:
@@ -154,11 +153,13 @@ class EnvironmentService:
     def _diagnose_python(self) -> DiagnosticItem:
         return DiagnosticItem("Python", "ok", sys.executable)
 
-    def _diagnose_ffmpeg(self) -> DiagnosticItem:
-        ffmpeg = shutil.which("ffmpeg")
-        if ffmpeg:
-            return DiagnosticItem("FFmpeg", "ok", ffmpeg)
-        return DiagnosticItem("FFmpeg", "warn", "FFmpeg wurde im PATH nicht gefunden.")
+    def _diagnose_ffmpeg(self, binary="ffmpeg") -> DiagnosticItem:
+        try:
+            result = subprocess.run([binary, "-version"], creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), capture_output=True, text=True,
+                                    encoding="utf-8", errors="replace", timeout=8, check=True)
+            return DiagnosticItem(binary, "ok", result.stdout.splitlines()[0])
+        except (OSError, subprocess.SubprocessError, IndexError) as exc:
+            return DiagnosticItem(binary, "warn", f"Versionsprüfung fehlgeschlagen: {exc}")
 
     def _diagnose_vlc_python_module(self) -> DiagnosticItem:
         return self._diagnose_python_module("vlc", "Python-Modul python-vlc")
@@ -280,9 +281,8 @@ class EnvironmentService:
     def _diagnose_python_module(self, module_name: str, label: str) -> DiagnosticItem:
         try:
             __import__(module_name)
-            spec = importlib.util.find_spec(module_name)
-            origin = getattr(spec, "origin", None) if spec else None
-            return DiagnosticItem(label, "ok", str(origin or "verfügbar"))
+            package = {"vlc": "python-vlc", "docx": "python-docx"}.get(module_name, module_name)
+            return DiagnosticItem(label, "ok", f"Version {metadata.version(package)}")
         except Exception as exc:
             return DiagnosticItem(label, "warn", f"fehlt oder nicht ladbar: {exc}")
 
@@ -304,7 +304,7 @@ class EnvironmentService:
         if discovered:
             items.append(DiagnosticItem("CUDA-Pfade", "ok", "\n".join(str(p) for p in discovered[:12])))
         else:
-            items.append(DiagnosticItem("CUDA-Pfade", "warn", "Keine passenden CUDA-Verzeichnisse mit cublas64_12.dll gefunden."))
+            items.append(DiagnosticItem("CUDA-Pfade", "warn", "Keine zusätzlichen CUDA-Verzeichnisse gefunden."))
 
         env = self.build_runtime_env(extra_cuda_paths)
         for dll_name in self.CUDA_DLLS:
@@ -312,7 +312,7 @@ class EnvironmentService:
             if found:
                 items.append(DiagnosticItem(dll_name, "ok", str(found)))
             else:
-                items.append(DiagnosticItem(dll_name, "warn", "im Bleepling-Laufzeitpfad nicht gefunden"))
+                items.append(DiagnosticItem(dll_name, "Info", "Im Suchpfad nicht gefunden. Ob die aktive Laufzeit diese Bibliothek benötigt, zeigt der Leistungs-Selbsttest."))
 
         items.append(self._probe_gpu_python(env))
         return items
@@ -328,19 +328,10 @@ class EnvironmentService:
         return None
 
     def _probe_gpu_python(self, env: dict[str, str]) -> DiagnosticItem:
-        code = (
-            "import sys\n"
-            "try:\n"
-            " import ctranslate2\n"
-            " print('CT2_OK')\n"
-            " translator = ctranslate2.Translator('cpu', device='cpu') if False else None\n"
-            " print('IMPORT_OK')\n"
-            "except Exception as exc:\n"
-            " print(type(exc).__name__ + ': ' + str(exc))\n"
-            " sys.exit(2)\n"
-        )
+        code = ("import ctranslate2 as ct; count = ct.get_cuda_device_count(); "
+                "print(f'CUDA-Geräte: {count}'); raise SystemExit(0 if count else 1)")
         try:
-            result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=env, timeout=20)
+            result = subprocess.run([sys.executable, "-X", "utf8", "-c", code], creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), capture_output=True, text=True, encoding="utf-8", errors="replace", env=env, timeout=20)
         except Exception as exc:
             return DiagnosticItem("GPU-Probe", "warn", f"Probe konnte nicht ausgeführt werden: {exc}")
         if result.returncode == 0:
@@ -376,7 +367,7 @@ class EnvironmentService:
         env["PYTHON_VLC_LIB_PATH"] = str(libvlc)
         env["PYTHON_VLC_MODULE_PATH"] = str(plugins_dir)
         try:
-            result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=env, timeout=20)
+            result = subprocess.run([sys.executable, "-X", "utf8", "-c", code], creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), capture_output=True, text=True, encoding="utf-8", errors="replace", env=env, timeout=20)
         except Exception as exc:
             return DiagnosticItem("VLC-Probe", "warn", f"Probe konnte nicht ausgeführt werden: {exc}")
         if result.returncode == 0:

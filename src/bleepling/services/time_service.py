@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from math import isfinite
 
 
 @dataclass(frozen=True)
@@ -32,7 +33,7 @@ def parse_time_point(text: str) -> TimePoint | None:
         hours = int(parts[0])
         minutes = int(parts[1])
         seconds = float(parts[2])
-        if hours < 0 or minutes < 0 or seconds < 0:
+        if hours < 0 or not 0 <= minutes < 60 or not isfinite(seconds) or not 0 <= seconds < 60:
             return None
         return TimePoint(hours * 3600 + minutes * 60 + seconds)
     except Exception:
@@ -40,7 +41,7 @@ def parse_time_point(text: str) -> TimePoint | None:
 
 
 def format_time_point(value: TimePoint | float, clamp_zero: bool = True) -> str:
-    # Transitional compatibility: existing callers may still pass float seconds.
+    # Während der Umstellung können bestehende Aufrufer Sekunden weiterhin als Gleitkommazahl übergeben.
     seconds = value.seconds if isinstance(value, TimePoint) else float(value)
     if clamp_zero and seconds < 0:
         seconds = 0.0

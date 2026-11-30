@@ -4,6 +4,27 @@ Alle nennenswerten Änderungen an **Bleepling** sollen in dieser Datei dokumenti
 
 Die Struktur orientiert sich an einer einfachen, für Open-Source-Projekte gut lesbaren Versionshistorie.
 
+## [1.6.0] - 2026-11-30
+
+- Das Anwenderhandbuch beginnt mit dem Inhaltsverzeichnis und zeigt Vogel, Programmversion und Handbuchstand. Kapitel können im Exportfenster ausgewählt, als HTML, DOCX oder PDF ausgegeben und über den Browser gedruckt werden.
+
+- Die Aufnahmeübersicht zeigt den Stand je Quelle. Transkription und Filmausgabe zeigen den Fortschritt mit wechselnden Vogelmotiven.
+- Ausschlusslisten lassen sich aus früheren Hörentscheidungen zusammenstellen. Projektweite Regeln und Regeln für alle Projekte auf diesem PC sind getrennt wählbar.
+- Die Ausgabe verbindet Filmliste, Umbenennen, Titelkarten pro Film und Vorschau. Projektvorlagen lassen sich bei weiteren Aufnahmen wiederverwenden. Der Ausgabeordner lässt sich je Aufnahme merken. Beim Öffnen des Projekts erkennt Bleepling abgeschlossene Videoausgaben wieder, die mit ihren Begleittexten in den gleichnamigen Aufnahmeordner verschoben wurden.
+
+- Bleepling merkt sich Fensterposition, Fenstergröße und Schriftzoom auf diesem PC. Schreibregeln gleichen die Großschreibung des Zielworts automatisch bei Ganzworttreffern an.
+
+- Gemeinsame Vorher-/Nachher-Vorschau aller gemerkten Schreibweisen für eine Aufnahme und Schriftzoom mit Strg+Mausrad im Lesefassungs-Editor.
+
+- Projektübergreifende Schreibregeln können mehrere Whisper-Wörter zu einem Wort mit gemeinsamem Zeitbereich zusammenführen.
+
+- Der Lesefassungs-Editor kann eine Schreibweise mit Vorschau in der ganzen Aufnahme korrigieren. Optionale lokale Merkregeln lassen sich projektübergreifend für neue Transkriptionen anwenden und im Werkzeugmenü verwalten.
+- Die ergänzende Namensprüfung kontaktiert Ollama erst auf ausdrücklichen Wunsch. Jeder neue Durchlaufdialog beginnt ohne ausgewähltes Modell.
+
+- In Schritt 5 lassen sich zusammenhängende erkannte Wörter korrigieren und wiederherstellen. Der Absatzeditor bietet Originalton und eine frei bearbeitbare Lesefassung. Schritt 6 exportiert für ausgewählte Filme jeweils eine HTML-Datei für eXeLearning.
+
+- Schritt 4 ergänzt auf Wunsch offene Namensvorschläge in einem Ausschnitt um eine Schnittmarke oder in der gesamten Aufnahme. Die Prüfung berücksichtigt Transkriptkorrekturen und kann ein separat installiertes lokales Ollama-Modell verwenden.
+
 ## [1.5.3] - 2026-04-28
 
 ### Hinzugefügt
@@ -16,6 +37,18 @@ Die Struktur orientiert sich an einer einfachen, für Open-Source-Projekte gut l
 - Inhaltsverzeichnis und Kapitelanker des Anwenderhandbuchs wurden vereinheitlicht, damit Sprungmarken in App und HTML-Export konsistent funktionieren
 - Release-Workflow liefert keine offiziellen PDF- oder DOCX-Fassungen des Anwenderhandbuchs mehr aus
 - README, Security-, Contributing- und Release-Unterlagen auf den Stand **1.5.3** fortgeschrieben
+
+### Betroffene Dateien
+
+- src/bleepling/utils/handbook_dialog.py – integrierten Handbuch-Viewer mit Suche, Kapitelsprüngen und HTML-Export ergänzt.
+- src/bleepling/utils/help_dialog.py – Hilfe-Popups so erweitert, dass sie direkt auf passende Kapitel im Benutzerhandbuch verweisen können.
+- src/bleepling/gui/main_window.py – globalen Button „Handbuch öffnen“ in die Kopfzeile der Anwendung aufgenommen.
+- src/bleepling/tabs/bleeping_tab.py, src/bleepling/tabs/combined_review_tab.py, src/bleepling/tabs/cut_tab.py, src/bleepling/tabs/media_tab.py und src/bleepling/tabs/settings_tab.py – vorhandene Hilfe-Einstiege auf die neue Handbuchlogik umgestellt.
+- docs/Bleepling_Benutzerhandbuch.md – Benutzerhandbuch als zentrale Projektquelle aufgenommen, redaktionell geglättet, Anker im Inhaltsverzeichnis vereinheitlicht und auf Version 1.5.3 fortgeschrieben.
+- README.md, CHANGELOG.md, CONTRIBUTING.md, SECURITY.md, RELEASE_CHECKLIST_Bleepling.md und RELEASE_NOTES_1.5.3.md – Dokumentation und Release-Unterlagen auf den Stand 1.5.3 gebracht.
+- .gitignore – erzeugte Handbuch-Exporte wie HTML oder PDF vom Repository getrennt.
+- docs/Bleepling_Benutzerhandbuch.pdf – aus dem offiziellen Release-Bestand entfernt; das Handbuch wird nicht mehr als ausgelieferte PDF-Datei veröffentlicht.
+In Version 1.5.3 wurde vor allem der Dokumentations- und Hilfeworkflow neu aufgesetzt: Das Anwenderhandbuch ist jetzt Teil der Anwendung, Hilfe-Buttons führen gezielt an die passende Stelle, und veröffentlichte Handbuchformate außerhalb des Projekts werden nicht mehr mit ausgeliefert.
 
 ## [1.5.2] - 2026-04-22
 
@@ -31,6 +64,21 @@ Die Struktur orientiert sich an einer einfachen, für Open-Source-Projekte gut l
 - robustere Fehlermeldung bei HuggingFace-/Whisper-Cacheproblemen
 - robusteres Aufräumen temporärer FFmpeg-Dateien unter Windows
 - gezielte Nachbearbeitung schreibt finale Ausgaben zuverlässiger, wenn Windows temporäre Renderdateien kurzzeitig sperrt
+
+### Betroffene Dateien
+
+- src/bleepling/tabs/bleeping_tab.py – Erzeugung der words.json wieder an die echte Transkription angebunden; Platzhalterausgabe entfernt; WAV-Erzeugung über den zentralen Service vereinheitlicht.
+- src/bleepling/services/bleeping_service.py – Fallback auf faster-whisper ergänzt, wenn das Legacy-Transkriptionsskript nicht vorhanden ist; verständlichere Fehlermeldung bei HuggingFace-Cacheproblemen ergänzt.
+- src/bleepling/tabs/combined_review_tab.py – kombinierter Prüfworkflow nutzt denselben echten words.json-Erzeugungsweg wie der Reiter „Prüfen & Entscheiden“.
+- src/bleepling/models/project.py und src/bleepling/services/project_service.py – eigener Ausgabeordner 04_output/audio für gebleepte Audiodateien ergänzt.
+- src/bleepling/tabs/ffmpeg_tab.py – Audioausgabe in den neuen Audio-Ausgabeordner verlagert und temporäre Dateien robuster bereinigt.
+- src/bleepling/tabs/targeted_edit_tab.py – gezielte Nachbearbeitung unter Windows robuster gemacht, insbesondere beim finalen Schreiben und Aufräumen temporärer Renderdateien.
+- start_bleepling.bat, start_bleepling_silent.bat und start_bleepling_debug.bat – Startskripte vereinheitlicht; Debug-Start zeigt Arbeitsordner, PYTHONPATH und Python-Version an.
+- tools/function_smoke_test.py und tools/gui_full_test.py – lokale Funktionstests und GUI-Integrationstest ergänzt. Die Testwerkzeuge nutzen lokale, ignorierte Testdaten und veröffentlichen keine Testmedien.
+- .gitignore – lokale Testdaten, temporäre Testprojekte und lokale Arbeitsdateien vom GitHub-Release ausgeschlossen.
+Veröffentlichungsrelevante Dokumentation
+docs/Bleepling_Benutzerhandbuch.md – Benutzerhandbuch-Inhalt auf den Stand der Version 1.5.2 fortgeschrieben.
+In Version 1.5.2 wurde vor allem der reale Transkriptionsweg abgesichert: Aus WAV-Dateien entstehen wieder echte words.json-Dateien mit Wort-Zeitmarken statt leerer Platzhalter. Zusätzlich wurden Audioausgaben, temporäre Renderdateien, Startskripte und lokale Testabsicherung für den Veröffentlichungsstand geglättet.
 
 ## [1.5.1] - 2026-04-21
 
@@ -56,6 +104,21 @@ Die Struktur orientiert sich an einer einfachen, für Open-Source-Projekte gut l
 - versehentliches Überschreiben bestehender Titelkarten im Projektordner ohne Nachfrage
 - fehlende Möglichkeit, vollständige bestehende Projektordner über die Oberfläche zu löschen
 - graue Vorschauhintergründe und Hilfsrahmen konnten in exportierten oder nachträglich gerenderten Titelkarten sichtbar werden
+
+### Betroffene Dateien
+
+- src/bleepling/__init__.py – Versionsstand auf 1.5.1 erhöht.
+- src/bleepling/gui/main_window.py – globale Mausrad- und Rechtsklick-Behandlung erweitert; Kontextmenü für Eingabefelder ergänzt; Combobox-Scrollfehler abgefangen.
+- src/bleepling/tabs/project_tab.py – Button zum Löschen vollständiger bestehender Projekte ergänzt, inklusive Sicherheitsprüfung und Bestätigungsdialog.
+- src/bleepling/tabs/titlecards_tab.py – interaktive Layoutfelder, mittiges Einrasten, Überschreibwarnung und saubere Exportausgabe ohne Vorschauhilfen ergänzt.
+- src/bleepling/tabs/settings_tab.py – neuer Bereich „Rendern / Ausgabe“ mit Backend, Qualität, Preset, Audio-Bitrate, Skalierung und erklärenden Hilfen.
+- src/bleepling/tabs/targeted_edit_tab.py – gezielte Nachbearbeitung nutzt zentrale Render-Parameter und behält standardmäßig die Originalgröße bei.
+- src/bleepling/models/project.py – projektbezogene Standardwerte für zentrale Render-Parameter ergänzt.
+- README.md, CHANGELOG.md, RELEASE_NOTES_1.5.1.md, RELEASE_CHECKLIST_Bleepling.md, SECURITY.md und CONTRIBUTING.md – Dokumentation und Release-Unterlagen auf Version 1.5.1 fortgeschrieben.
+- docs/Bleepling_Benutzerhandbuch.md – Benutzerdokumentation mit den neuen Bedien- und Renderfunktionen in die fortgeschriebene Projektdokumentation übernommen.
+Veröffentlichungsrelevante Dokumentation
+docs/Bleepling_Benutzerhandbuch.md – Benutzerhandbuch auf den damaligen Stand der Version 1.5.1 fortgeschrieben.
+In Version 1.5.1 wurde der Projektstand vor allem an den Stellen nachgeschärft, die sich im längeren Echtbetrieb gezeigt haben: sicherere Bedienung, interaktive Titelkarten-Layouts, saubere Trennung zwischen Vorschau und Export, zentrale Render-Parameter und robustere globale Eingabebedienung.
 
 ## [1.5.0] - 2026-04-18
 

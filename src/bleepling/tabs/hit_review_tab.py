@@ -1,6 +1,8 @@
 
 from __future__ import annotations
 
+from bisect import bisect_left, bisect_right
+from operator import itemgetter
 import ctypes
 import json
 import re
@@ -12,6 +14,7 @@ from pathlib import Path
 import tkinter as tk
 from tkinter import ttk
 
+from bleepling.services.render_service import build_bleep_audio_filter
 from bleepling.services.time_service import TimeRange, format_time_point, parse_time_point, parse_times_line
 
 VIDEO_EXTS = {".mp4", ".mov", ".mkv", ".avi", ".m4v", ".wmv"}
@@ -161,7 +164,7 @@ class HitReviewTab(ttk.Frame):
         self.media_map: dict[str, Path] = {}
         self.source_map: dict[str, Path] = {}
         self.words_map: dict[str, Path] = {}
-        self.words_cache: dict[str, list[dict]] = {}
+        self.words_cache: dict[tuple, list[dict]] = {}
         self.hits: list[dict] = []
         self.active_hit_index: int | None = None
         self._preview_meta: dict[str, float | str] = {}
@@ -309,6 +312,9 @@ class HitReviewTab(ttk.Frame):
         if media_path is None:
             return None
         media_variants = self._media_stem_variants(media_path.name)
+        named = self.words_map.get(f"{media_path.stem}.words.json".lower())
+        if named:
+            return named
         for path in self.words_map.values():
             json_variants = self._media_stem_variants(path.name)
             if media_variants & json_variants:
@@ -323,7 +329,11 @@ class HitReviewTab(ttk.Frame):
         return None
 
     def _load_words_entries(self, json_path: Path) -> list[dict]:
-        cache_key = str(json_path)
+        try:
+            stat = json_path.stat()
+        except OSError:
+            return []
+        cache_key = (json_path, stat.st_size, stat.st_mtime_ns)
         if cache_key in self.words_cache:
             return self.words_cache[cache_key]
         entries: list[dict] = []
@@ -333,7 +343,7 @@ class HitReviewTab(ttk.Frame):
                 for w in segment.get("words", []):
                     raw = str(w.get("word", ""))
                     norm = _normalize_token(raw)
-                    if not norm:
+                    if not norm or w.get("start") is None or w.get("end") is None:
                         continue
                     entries.append(
                         {
@@ -346,6 +356,8 @@ class HitReviewTab(ttk.Frame):
                     )
         except Exception:
             entries = []
+        entries.sort(key=itemgetter("start"))
+        self.words_cache.clear()
         self.words_cache[cache_key] = entries
         return entries
 
@@ -391,19 +403,14 @@ class HitReviewTab(ttk.Frame):
             parsed_ref = parse_times_line(raw_line)
             if parsed_ref is None:
                 continue
-            if parsed_ref.kind == "range" and parsed_ref.time_range is not None:
-                # Altpfad: Dieser Loader arbeitet derzeit noch punktbasiert.
-                # Intervall-Times werden hier bewusst nicht stillschweigend auf
-                # einen Zeitpunkt reduziert und daher vorerst übersprungen.
-                continue
-            if parsed_ref.kind != "point" or parsed_ref.point is None:
-                continue
-            timestamp = format_time_point(parsed_ref.point)
+            span = parsed_ref.time_range
+            timestamp = format_time_point(span.start_seconds if span else parsed_ref.point)
             hits.append(
                 {
                     "timestamp": timestamp,
                     "begin_ts": timestamp,
-                    "end_ts": timestamp,
+                    "end_ts": format_time_point(span.end_seconds) if span else timestamp,
+                    "saved_range": span,
                     "label": "(aus Times-Datei)",
                     "source_decision": "bleepen",
                     "review_status": "offen",
@@ -423,19 +430,9 @@ class HitReviewTab(ttk.Frame):
     def _resolve_hit_spans(self):
         media_path = self.media_map.get(self.media_var.get())
         words_json = self._guess_words_json_for_media(media_path)
-        if not words_json:
-            for hit in self.hits:
-                hit["begin_ts"] = hit["timestamp"]
-                hit["end_ts"] = hit["timestamp"]
-                detected_point = _parse_timestamp(hit["timestamp"])
-                detected_range = None if detected_point is None else TimeRange(detected_point, detected_point)
-                hit["detected_range"] = detected_range
-                hit["detected_start"] = None if detected_range is None else detected_range.start_seconds
-                hit["detected_end"] = None if detected_range is None else detected_range.end_seconds
-            return
-        words = self._load_words_entries(words_json)
+        words = self._load_words_entries(words_json) if words_json else []
         for hit in self.hits:
-            detected_range = self._match_hit_span(hit, words)
+            detected_range = hit.get("saved_range") or self._match_hit_span(hit, words)
             if detected_range is None:
                 ts = _parse_timestamp(hit["timestamp"])
                 detected_range = None if ts is None else TimeRange(ts, ts)
@@ -455,12 +452,11 @@ class HitReviewTab(ttk.Frame):
         if ts is None or not tokens or not words:
             return None
 
-        candidates = [i for i, w in enumerate(words) if abs(float(w["start"]) - ts) <= MATCH_WINDOW_SECONDS]
-        if not candidates:
-            return None
+        left = bisect_left(words, ts - MATCH_WINDOW_SECONDS, key=itemgetter("start"))
+        right = bisect_right(words, ts + MATCH_WINDOW_SECONDS, key=itemgetter("start"))
 
         best = None
-        for i in candidates:
+        for i in range(left, right):
             if words[i]["norm"] != tokens[0]:
                 continue
             if len(tokens) == 1:
@@ -490,6 +486,7 @@ class HitReviewTab(ttk.Frame):
                 continue
             seq_start = float(words[matched[0]]["start"])
             seq_end = float(words[matched[-1]]["end"])
+            # Bei wiederholten Namen zählt vor allem die Nähe zur Trefferzeit. Ein kleiner Zuschlag bevorzugt kompakte Wortfolgen.
             score = abs(seq_start - ts) + max(0.0, seq_end - seq_start) * 0.02
             cand = (score, seq_start, seq_end)
             if best is None or cand < best:
@@ -747,10 +744,12 @@ class HitReviewTab(ttk.Frame):
         start_offset = float(hit.get("start_offset_ms", 0)) / 1000.0
         end_offset = float(hit.get("end_offset_ms", 0)) / 1000.0
 
-        bleep_start = max(0.0, float(base_start) - (SPAN_PAD_MS / 1000.0) + start_offset)
+        pre = 0 if hit.get("saved_range") else SPAN_PAD_MS / 1000.0
+        post = 0 if hit.get("saved_range") else (SPAN_PAD_MS + END_SAFETY_PAD_MS) / 1000.0
+        bleep_start = max(0.0, float(base_start) - pre + start_offset)
         bleep_end = max(
-            bleep_start + MIN_BLEEP_DURATION,
-            float(base_end) + ((SPAN_PAD_MS + END_SAFETY_PAD_MS) / 1000.0) + end_offset,
+            bleep_start + (0.001 if hit.get("saved_range") else MIN_BLEEP_DURATION),
+            float(base_end) + post + end_offset,
         )
 
         clip_start = max(0.0, bleep_start - float(self.preview_preroll_var.get()))
@@ -918,17 +917,9 @@ class HitReviewTab(ttk.Frame):
             cmd += ["-vn", "-ac", "1", "-ar", "44100", "-c:a", "pcm_s16le", str(out_path)]
             return cmd
         settings = self._get_ffmpeg_bleep_settings()
-        preview_gain = max(1.8, float(settings["gain"]) * 2.2)
-        bleep_start = max(0.0, float(meta["local_bleep_start"]))
-        bleep_end = max(bleep_start + MIN_BLEEP_DURATION, float(meta["local_bleep_end"]))
-        bleep_duration = max(MIN_BLEEP_DURATION, bleep_end - bleep_start)
-        bleep_delay_ms = int(round(bleep_start * 1000.0))
-        filt = (
-            f"[0:a]aresample=44100,volume='if(between(t,{bleep_start:.3f},{bleep_end:.3f}),0,1)'[base];"
-            f"sine=f={int(settings['freq'])}:sample_rate=44100:duration={bleep_duration:.3f},"
-            f"volume={preview_gain:.3f},adelay={bleep_delay_ms}|{bleep_delay_ms}[tone];"
-            f"[base][tone]amix=inputs=2:normalize=0[aout]"
-        )
+        start = max(0.0, float(meta["local_bleep_start"]))
+        end = float(meta["local_bleep_end"])
+        filt = build_bleep_audio_filter([(start, end, end - start)], int(settings["freq"]), float(settings["gain"]))
         cmd += ["-vn", "-filter_complex", filt, "-map", "[aout]", "-ac", "1", "-ar", "44100", "-c:a", "pcm_s16le", str(out_path)]
         return cmd
 
@@ -962,7 +953,7 @@ class HitReviewTab(ttk.Frame):
         def worker():
             try:
                 cmd = self._build_preview_command(media_path, out_path, kind, meta)
-                proc = subprocess.run(cmd, capture_output=True, text=True)
+                proc = subprocess.run(cmd, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), capture_output=True, text=True)
                 if token != self._preview_generation_token:
                     return
                 if proc.returncode != 0:
@@ -973,7 +964,7 @@ class HitReviewTab(ttk.Frame):
                 self.after(0, lambda: self._load_preview_file(out_path, kind, meta, autoplay_from_ms))
             except Exception as exc:
                 if token == self._preview_generation_token:
-                    self.after(0, lambda: self._set_status(f"Preview-Erzeugung fehlgeschlagen: {exc}"))
+                    self.after(0, self._set_status, f"Preview-Erzeugung fehlgeschlagen: {exc}")
 
         self._generation_thread = threading.Thread(target=worker, daemon=True)
         self._generation_thread.start()

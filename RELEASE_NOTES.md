@@ -1,4 +1,8 @@
-# Release-Vorlage 1.4.1
+# Versionshinweise
+
+Die aktuelle Version ist [Bleepling 1.6.0](RELEASE_NOTES_1.6.0.md). Frühere Änderungen stehen im [Changelog](CHANGELOG.md).
+
+## Archivierte Release-Vorlage 1.4.1
 
 Diese Datei dient als vorbereitete Arbeitsgrundlage für die manuelle Veröffentlichung von **Bleepling 1.4.1**.
 

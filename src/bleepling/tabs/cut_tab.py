@@ -3,6 +3,7 @@ from __future__ import annotations
 import queue
 import threading
 import time
+from bleepling.utils.window_placement import AnchoredDialog
 import tkinter as tk
 from pathlib import Path
 from tkinter import ttk
@@ -29,7 +30,7 @@ def _list_files(directory: Path, exts: set[str]):
     return sorted([p.name for p in directory.iterdir() if p.is_file() and p.suffix.lower() in exts], key=str.lower)
 
 
-class CutWindow(tk.Toplevel):
+class CutWindow(AnchoredDialog):
     def __init__(self, master, tab: "CutTab"):
         super().__init__(master)
         self.tab = tab
@@ -228,18 +229,6 @@ class CutTab(ttk.Frame):
         self.active_render_proc = None
         self.cancel_requested = threading.Event()
         self._build()
-
-    def _center_window(self, win: tk.Toplevel):
-        try:
-            win.update_idletasks()
-            root = self.winfo_toplevel()
-            rx, ry, rw, rh = root.winfo_rootx(), root.winfo_rooty(), root.winfo_width(), root.winfo_height()
-            ww, wh = win.winfo_width(), win.winfo_height()
-            win.geometry(f"+{rx + max(0, (rw-ww)//2)}+{ry + max(0, (rh-wh)//2)}")
-        except Exception:
-            pass
-
-
 
     def _show_help_dialog(self, title: str, body: str, handbook_anchor: str | None = None):
         show_help_dialog(self, title, body, handbook_anchor=handbook_anchor)
@@ -569,7 +558,7 @@ class CutTab(ttk.Frame):
         if not available:
             self._set_status("Keine weiteren Projektvideos zum Hinzufügen verfügbar.")
             return
-        win = tk.Toplevel(self)
+        win = AnchoredDialog(self, kind="cut_tab.add_source_video")
         win.title("Projektvideo hinzufügen")
         win.transient(self.winfo_toplevel())
         frame = ttk.Frame(win, padding=12)
@@ -593,7 +582,6 @@ class CutTab(ttk.Frame):
         btns.pack(fill="x")
         ttk.Button(btns, text="Übernehmen", command=accept, style="Accent.TButton").pack(side="right")
         ttk.Button(btns, text="Abbrechen", command=win.destroy, style="Accent.TButton").pack(side="right", padx=(0, 6))
-        self._center_window(win)
 
     def remove_source_video(self):
         sel = self.source_list.curselection()
@@ -624,6 +612,7 @@ class CutTab(ttk.Frame):
         if select_index is not None and 0 <= select_index < len(self.source_items):
             self.source_list.selection_set(select_index)
             self.source_list.activate(select_index)
+        self._manual_working_video = None
         self._try_load_existing_working_video()
         self._maybe_update_suggested_title(force=True)
 
@@ -645,6 +634,10 @@ class CutTab(ttk.Frame):
 
     def _try_load_existing_working_video(self):
         p = self._project()
+        manual = getattr(self, "_manual_working_video", None)
+        if manual and p and manual.parent == self.cut_service.working_video_dir(p) and manual.is_file():
+            self._set_working_video(manual)
+            return
         if not p or not self.source_items:
             if not self.source_items:
                 self._set_working_video(None)
@@ -653,7 +646,7 @@ class CutTab(ttk.Frame):
         match = self.cut_service.find_matching_working_video(p, source_files)
         if match:
             self._set_working_video(match)
-        elif self.working_video_path and not self.working_video_path.exists():
+        else:
             self._set_working_video(None)
 
     def choose_existing_working_video(self):
@@ -665,7 +658,7 @@ class CutTab(ttk.Frame):
         if not available:
             self._set_status("Keine vorhandenen Arbeitsvideos gefunden.")
             return
-        win = tk.Toplevel(self)
+        win = AnchoredDialog(self, kind="cut_tab.choose_existing_working_video")
         win.title("Vorhandenes Arbeitsvideo wählen")
         win.transient(self.winfo_toplevel())
         frame = ttk.Frame(win, padding=12)
@@ -681,6 +674,7 @@ class CutTab(ttk.Frame):
             if not sel:
                 return
             picked = available[sel[0]]
+            self._manual_working_video = picked
             self._set_working_video(picked, f"Vorhandenes Arbeitsvideo übernommen: {picked}")
             win.destroy()
 
@@ -688,7 +682,6 @@ class CutTab(ttk.Frame):
         btns.pack(fill="x")
         ttk.Button(btns, text="Übernehmen", command=accept, style="Accent.TButton").pack(side="right")
         ttk.Button(btns, text="Abbrechen", command=win.destroy, style="Accent.TButton").pack(side="right", padx=(0, 6))
-        self._center_window(win)
 
     def rebuild_working_video(self):
         self.build_working_video(force=True)
@@ -697,14 +690,14 @@ class CutTab(ttk.Frame):
         if self.progress_win is not None:
             return
         self.cancel_requested.clear()
-        win = tk.Toplevel(self)
+        win = AnchoredDialog(self, kind="cut_tab._show_progress_window")
         win.title("Bleepling rendert")
         win.transient(self.winfo_toplevel())
         try:
             win.attributes("-topmost", True)
         except Exception:
             pass
-        win.resizable(False, False)
+        win.protocol("WM_DELETE_WINDOW", self.cancel_render)
         frame = ttk.Frame(win, padding=18)
         frame.pack(fill="both", expand=True)
         bird_path = self._asset("vogel2_light_512_fixed.png")
@@ -720,11 +713,6 @@ class CutTab(ttk.Frame):
         bar.start(10)
         self.progress_bar = bar
         ttk.Button(frame, text="Rendern abbrechen", command=self.cancel_render, style="Accent.TButton").pack(pady=(12, 0))
-        win.update_idletasks()
-        root = self.winfo_toplevel()
-        rx, ry, rw, rh = root.winfo_rootx(), root.winfo_rooty(), root.winfo_width(), root.winfo_height()
-        ww, wh = win.winfo_width(), win.winfo_height()
-        win.geometry(f"+{rx + max(0, (rw-ww)//2)}+{ry + max(0, (rh-wh)//2)}")
         self.progress_win = win
 
     def _hide_progress_window(self):
@@ -793,6 +781,8 @@ class CutTab(ttk.Frame):
             self.after(150, self._poll_progress_queue)
 
     def build_working_video(self, force: bool = False):
+        if self.progress_win is not None:
+            return
         p = self._project()
         if not p:
             self._set_status("Bitte zuerst ein Projekt laden.")
@@ -1228,6 +1218,8 @@ class CutTab(ttk.Frame):
         self._redraw_cut_window()
 
     def create_selected_clip(self):
+        if self.progress_win is not None:
+            return
         p = self._project()
         if not p:
             self._set_status("Bitte zuerst ein Projekt laden.")
@@ -1241,13 +1233,14 @@ class CutTab(ttk.Frame):
             return
         idx = int(sel[0])
         row = dict(self.clip_rows[idx])
+        working_video = self.working_video_path
         self._show_progress_window()
 
         def worker():
             try:
                 out = self.cut_service.create_clip(
                     p,
-                    self.working_video_path,
+                    working_video,
                     self.cut_service.ts_to_seconds(row["begin"]),
                     self.cut_service.ts_to_seconds(row["end"]),
                     row["title"],
@@ -1262,6 +1255,8 @@ class CutTab(ttk.Frame):
         self.after(150, self._poll_progress_queue)
 
     def create_all_clips(self):
+        if self.progress_win is not None:
+            return
         p = self._project()
         if not p:
             self._set_status("Bitte zuerst ein Projekt laden.")
@@ -1273,6 +1268,7 @@ class CutTab(ttk.Frame):
             self._set_status("Es sind keine Clips angelegt.")
             return
         rows = [dict(r) for r in self.clip_rows]
+        working_video = self.working_video_path
         self._show_progress_window()
 
         def worker():
@@ -1282,7 +1278,7 @@ class CutTab(ttk.Frame):
                         raise RuntimeError("Renderprozess wurde abgebrochen.")
                     self.cut_service.create_clip(
                         p,
-                        self.working_video_path,
+                        working_video,
                         self.cut_service.ts_to_seconds(row["begin"]),
                         self.cut_service.ts_to_seconds(row["end"]),
                         row["title"],

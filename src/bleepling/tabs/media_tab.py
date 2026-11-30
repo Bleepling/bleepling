@@ -5,7 +5,7 @@ import tkinter as tk
 from tkinter import ttk, filedialog
 from pathlib import Path
 import re
-import shutil
+from bleepling.services.media_service import MediaService
 
 from bleepling.utils.help_dialog import show_help_dialog
 
@@ -172,13 +172,17 @@ class MediaTab(ttk.Frame):
         path = filedialog.askopenfilename(filetypes=[("Videos", "*.mp4 *.mov *.mkv *.avi *.m4v *.wmv")])
         if not path:
             return
-        shutil.copy2(path, self.app.project.input_video_dir / Path(path).name)
+        try:
+            target = MediaService().copy_to_dir(Path(path), self.app.project.input_video_dir)
+        except OSError as exc:
+            self._set_status(f"Import fehlgeschlagen: {exc}")
+            return
         self.refresh()
         try:
             self.app.bleeping_tab.refresh()
         except Exception:
             pass
-        self._set_status(f"Video importiert: {Path(path).name}")
+        self._set_status(f"Video importiert: {target.name}")
 
     def import_wav(self):
         if not self.app.project:
@@ -187,13 +191,17 @@ class MediaTab(ttk.Frame):
         path = filedialog.askopenfilename(filetypes=[("Audio", "*.wav")])
         if not path:
             return
-        shutil.copy2(path, self.app.project.transcription_wav_dir / Path(path).name)
+        try:
+            target = MediaService().copy_to_dir(Path(path), self.app.project.transcription_wav_dir)
+        except OSError as exc:
+            self._set_status(f"Import fehlgeschlagen: {exc}")
+            return
         self.refresh()
         try:
             self.app.bleeping_tab.refresh()
         except Exception:
             pass
-        self._set_status(f"WAV importiert: {Path(path).name}")
+        self._set_status(f"WAV importiert: {target.name}")
 
     def refresh(self):
         self._refresh_bird()

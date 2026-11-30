@@ -5,16 +5,19 @@ import queue
 import shutil
 import subprocess
 import threading
-import time
+from bleepling.utils.window_placement import AnchoredDialog
 import tkinter as tk
 from pathlib import Path
+
+from bleepling.utils.file_io import atomic_write_text, staged_output
 from tkinter import filedialog, simpledialog, ttk
 
 from bleepling.services.render_service import (
+    NVENC_PRESET_MAP,
     build_bleep_audio_filter,
     find_ffmpeg,
     find_ffprobe,
-    parse_progress_line,
+    run_render_command,
 )
 from bleepling.services.time_service import parse_time_point, parse_times_line
 
@@ -39,15 +42,7 @@ SCALE_OPTIONS = {
     "1920 px Breite (größer / Full HD)": "1920:-2",
 }
 PRESET_LEVELS = ["ultrafast", "superfast", "veryfast", "fast", "medium", "slow", "veryslow"]
-NVENC_PRESET_MAP = {
-    "ultrafast": "p1",
-    "superfast": "p2",
-    "veryfast": "p3",
-    "fast": "p4",
-    "medium": "p5",
-    "slow": "p6",
-    "veryslow": "p7",
-}
+
 
 def _list_files(directory: Path, exts: set[str]):
     if not directory.exists():
@@ -166,7 +161,7 @@ class FFmpegTab(ttk.Frame):
         return {}
 
     def _save_saved_profiles(self, data: dict):
-        self._presets_file().write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        atomic_write_text(self._presets_file(), json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
 
     def _settings(self):
         p = self._project()
@@ -202,7 +197,7 @@ class FFmpegTab(ttk.Frame):
             return {}
         try:
             cmd = [ffprobe, "-v", "error", "-show_entries", "stream=width,height,codec_name,r_frame_rate,codec_type:format=duration,size,bit_rate", "-of", "json", str(media_path)]
-            result = subprocess.run(cmd, capture_output=True, text=True, check=True)
+            result = subprocess.run(cmd, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), capture_output=True, text=True, encoding="utf-8", errors="replace", check=True, timeout=15)
             data = json.loads(result.stdout or "{}")
             streams = data.get("streams") or []
             fmt = data.get("format") or {}
@@ -229,7 +224,7 @@ class FFmpegTab(ttk.Frame):
         gpu_ok = shutil.which("nvidia-smi") is not None
         if backend == "cpu" and chosen == "h264_nvenc":
             return "libx264"
-        if backend == "gpu" and gpu_ok and chosen == "libx264":
+        if backend == "gpu" and chosen == "libx264":
             return "h264_nvenc"
         if backend == "auto" and chosen == "h264_nvenc" and not gpu_ok:
             return "libx264"
@@ -273,17 +268,17 @@ class FFmpegTab(ttk.Frame):
         files = sorted(set(files), key=str.lower)
         self.media_combo["values"] = files
         self.times_combo["values"] = _list_files(p.times_dir, {".txt"})
-        if files and (not self.media_var.get() or self.media_var.get() not in files):
-            self.media_var.set(files[0])
-        if self.times_combo["values"] and (not self.times_var.get() or self.times_var.get() not in self.times_combo["values"]):
-            preferred = None
-            if self.media_var.get():
-                stem = Path(self.media_var.get()).stem
-                for name in self.times_combo["values"]:
-                    if name.startswith(stem):
-                        preferred = name
-                        break
-            self.times_var.set(preferred or self.times_combo["values"][0])
+        if self.media_var.get() not in files:
+            self.media_var.set(files[0] if files else "")
+            self.output_name_var.set("")
+        source_key = (p.root_path, self.media_var.get())
+        choices = self.times_combo["values"]
+        if getattr(self, "_times_source", None) != source_key or self.times_var.get() not in choices:
+            self._times_source = source_key
+            stem = Path(self.media_var.get()).stem.casefold()
+            expected = {stem + ".times.txt", stem + "_namen_kandidaten_auto.times.txt"}
+            matches = [name for name in choices if name.casefold() in expected]
+            self.times_var.set(matches[0] if len(matches) == 1 else "")
         if not self.output_name_var.get().strip() and self.media_var.get():
             self._on_media_changed()
         self._refresh_media_info()
@@ -524,7 +519,7 @@ class FFmpegTab(ttk.Frame):
         else:
             cpu_count = os.cpu_count() or 0
             gpu_text = "GPU erkannt" if shutil.which("nvidia-smi") else "keine GPU-Erkennung"
-            self.estimate_time_var.set(f"Voraussichtliche Renderdauer: grob {_fmt_mmss(sec)} (System: {cpu_count} Threads, {gpu_text}, zweistufiger Export)")
+            self.estimate_time_var.set(f"Voraussichtliche Renderdauer: grob {_fmt_mmss(sec)} (System: {cpu_count} Threads, {gpu_text})")
 
     def _get_paths(self):
         p = self._project()
@@ -547,10 +542,10 @@ class FFmpegTab(ttk.Frame):
         post = int(self.bleep_post_ms_var.get()) / 1000.0
         parsed = []
         interval_mode = False
-        for i, line in enumerate(times):
+        for i, line in enumerate(times, 1):
             parsed_line = _parse_times_line(line)
             if not parsed_line:
-                continue
+                raise ValueError(f"Ungültige Zeitangabe in Zeile {i}. Bitte die Times-Datei prüfen.")
             start_or_center, maybe_end = parsed_line
             if maybe_end is None:
                 center = start_or_center
@@ -567,49 +562,54 @@ class FFmpegTab(ttk.Frame):
         filter_intervals = [(start, end, dur) for _, start, end, dur in parsed]
         return build_bleep_audio_filter(filter_intervals, freq, gain, sample_rate=48000), len(parsed), interval_mode
 
+    def _export_command(self, audio_only):
+        project, media, times, name = self._get_paths()
+        ffmpeg = self._ffmpeg()
+        if not ffmpeg:
+            raise RuntimeError("FFmpeg wurde nicht gefunden.")
+        if name and Path(name).name != name:
+            raise ValueError("Bitte einen Dateinamen ohne Ordner angeben.")
+        graph, count, _ = self._audio_filter_from_times(times)
+        cmd = [ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-progress", "pipe:1", "-nostats",
+               "-i", str(media), "-filter_complex", graph]
+        audio_codec = "aac"
+        if audio_only:
+            mp3 = AUDIO_CODEC_OPTIONS.get(self.audio_codec_display.get()) == "mp3"
+            audio_codec = "libmp3lame" if mp3 else "aac"
+            out = self._output_audio_dir(project) / (Path(name or f"{media.stem}_bleeped").stem + (".mp3" if mp3 else ".m4a"))
+        else:
+            if not self.media_info.get("has_video", True):
+                raise ValueError("Für reine Audiodateien bitte 'Gebleeptes Audio erzeugen' verwenden.")
+            out = self._output_video_dir(project) / ((name or f"{media.stem}_bleeped_web").removesuffix(".mp4") + ".mp4")
+            scale = SCALE_OPTIONS.get(self.scale_display.get(), "1280:-2")
+            codec = self._effective_video_codec()
+            cmd += ["-map", "0:v:0", "-c:v", codec, "-preset", self._effective_preset()]
+            if scale != "iw:-2":
+                cmd += ["-vf", f"scale={scale}"]
+            cmd += ["-cq" if codec == "h264_nvenc" else "-crf", str(self.crf_var.get())]
+            if self.faststart_var.get():
+                cmd += ["-movflags", "+faststart"]
+        if out.resolve() == media.resolve():
+            raise ValueError("Bitte einen anderen Ausgabenamen als den der Quelldatei wählen.")
+        cmd += ["-map", "[aout]", "-c:a", audio_codec, "-b:a", self.audio_bitrate_var.get(), str(out)]
+        return cmd, out, count
+
     def preview_command(self):
         try:
-            ffmpeg = self._ffmpeg()
-            if not ffmpeg:
-                raise RuntimeError("FFmpeg wurde nicht gefunden.")
-            p, media, times, output_name = self._get_paths()
-            is_audio = media.suffix.lower() in {".wav", ".mp3", ".m4a", ".aac", ".flac", ".ogg"} or not self.media_info.get("has_video", True)
-            audio_filter, count, interval_mode = self._audio_filter_from_times(times)
-            if is_audio:
-                out_dir = self._output_audio_dir(p)
-                ext = ".mp3" if AUDIO_CODEC_OPTIONS.get(self.audio_codec_display.get(), "aac") == "mp3" else ".m4a"
-                out = out_dir / (Path(output_name or media.stem).stem + ext)
-                cmd = [ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-i", str(media), "-filter_complex", audio_filter, "-map", "[aout]"]
-                cmd += ["-c:a", "libmp3lame", "-b:a", self.audio_bitrate_var.get()] if AUDIO_CODEC_OPTIONS.get(self.audio_codec_display.get(), "aac") == "mp3" else ["-c:a", "aac", "-b:a", self.audio_bitrate_var.get()]
-                cmd += [str(out)]
-                self._set_status(f"Audioexport vorbereitet. Bleeps: {count}\n\n{' '.join(cmd[:24])} ... {out}")
-                return
-            out_dir = self._output_video_dir(p)
-            out = out_dir / ((output_name or f'{media.stem}_bleeped_web').removesuffix('.mp4') + '.mp4')
-            temp_audio = out_dir / (out.stem + ".tmp_bleep.wav")
-            cmd1 = [ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-i", str(media), "-filter_complex", audio_filter, "-map", "[aout]", "-c:a", "pcm_s16le", str(temp_audio)]
-            cmd2 = [ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-i", str(media), "-i", str(temp_audio), "-map", "0:v:0", "-map", "1:a:0"]
-            scale = SCALE_OPTIONS.get(self.scale_display.get(), "1280:-2")
-            if scale != "iw:-2":
-                cmd2 += ["-vf", f"scale={scale}"]
-            codec = self._effective_video_codec(); preset = self._effective_preset()
-            cmd2 += ["-c:v", codec, "-preset", preset]
-            cmd2 += (["-cq", str(self.crf_var.get())] if codec == "h264_nvenc" else ["-crf", str(self.crf_var.get())])
-            cmd2 += ["-c:a", "aac", "-b:a", self.audio_bitrate_var.get()]
-            if self.faststart_var.get(): cmd2 += ["-movflags", "+faststart"]
-            cmd2 += [str(out)]
-            self._set_status(f"Zweistufiger Export vorbereitet. Bleeps: {count}\n\nSchritt 1: {' '.join(cmd1[:18])} ... {temp_audio}\n\nSchritt 2: {' '.join(cmd2[:22])} ... {out}")
-        except Exception as e:
-            self._set_status(f"Vorschau fehlgeschlagen: {e}")
+            cmd, out, count = self._export_command(not self.media_info.get("has_video", True))
+            cmd[cmd.index("-filter_complex") + 1] = f"[Filter mit {count} Zeitangaben]"
+            self._set_status(f"Export vorbereitet: {out.name}\n{subprocess.list2cmdline(cmd)}")
+        except Exception as exc:
+            self._set_status(f"Vorschau fehlgeschlagen: {exc}")
 
     def _show_progress_window(self):
         if self.progress_win is not None:
             return
         self.cancel_requested.clear()
-        win = tk.Toplevel(self); win.title("Bleepling rendert"); win.transient(self.winfo_toplevel())
+        win = AnchoredDialog(self, kind="ffmpeg_tab._show_progress_window"); win.title("Bleepling rendert"); win.transient(self.winfo_toplevel())
         try: win.attributes("-topmost", True)
         except Exception: pass
-        win.resizable(False, False)
+        win.protocol("WM_DELETE_WINDOW", self.cancel_render)
         frame = ttk.Frame(win, padding=18); frame.pack(fill="both", expand=True)
         bird_path = self._asset("vogel2_light_512_fixed.png")
         if Image is not None and ImageTk is not None and bird_path.exists():
@@ -622,7 +622,6 @@ class FFmpegTab(ttk.Frame):
         self.progress_bar.pack(pady=(0, 6))
         ttk.Label(frame, textvariable=self.progress_text_var).pack()
         ttk.Button(frame, text="Rendern abbrechen", command=self.cancel_render, style="Accent.TButton").pack(pady=(12, 0))
-        win.update_idletasks(); root = self.winfo_toplevel(); rx, ry, rw, rh = root.winfo_rootx(), root.winfo_rooty(), root.winfo_width(), root.winfo_height(); ww, wh = win.winfo_width(), win.winfo_height(); win.geometry(f"+{rx + max(0, (rw-ww)//2)}+{ry + max(0, (rh-wh)//2)}")
         self.progress_win = win
         try: self.app.set_running(True)
         except Exception: pass
@@ -667,26 +666,6 @@ class FFmpegTab(ttk.Frame):
         except Exception:
             pass
 
-    def _run_simple_cmd(self, cmd):
-        self.proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace")
-        stdout, stderr = self.proc.communicate()
-        rc = self.proc.returncode
-        self.proc = None
-        return subprocess.CompletedProcess(cmd, rc, stdout=stdout, stderr=stderr)
-
-    def _cleanup_temp_file(self, path: Path | None) -> None:
-        if not path:
-            return
-        for _ in range(30):
-            try:
-                if path.exists():
-                    path.unlink()
-                return
-            except PermissionError:
-                time.sleep(0.2)
-            except Exception:
-                return
-
     def _poll_render_queue(self):
         try:
             while True:
@@ -704,115 +683,34 @@ class FFmpegTab(ttk.Frame):
             pass
         if self.progress_win is not None: self.after(150, self._poll_render_queue)
 
-    def _run_video_progress_cmd(self, cmd, duration, stage_name):
-        self.proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace")
-        stderr_parts = []; percent = 0.0; size_text = "-"; speed_text = "-"
-        if self.proc.stdout is not None:
-            for raw_line in self.proc.stdout:
-                line = (raw_line or "").strip()
-                event = parse_progress_line(line)
-                if event is None:
-                    continue
-                event_kind, event_value = event
-                if event_kind == "out_time_seconds":
-                    out_time_sec = float(event_value)
-                    if duration:
-                        percent = max(percent, min(100.0, (out_time_sec / duration) * 100.0))
-                    self.render_queue.put({"kind":"progress","percent":percent,"label":f"{stage_name} | {percent:.1f} % | Medienzeit {_fmt_mmss(out_time_sec)} | Größe {size_text} | Speed {speed_text}"})
-                elif event_kind == "total_size":
-                    size_text = _fmt_mb(int(event_value))
-                    self.render_queue.put({"kind":"progress","percent":percent,"label":f"{stage_name} | {percent:.1f} % | Größe {size_text} | Speed {speed_text}"})
-                elif event_kind == "speed":
-                    speed_text = str(event_value)
-                    self.render_queue.put({"kind":"progress","percent":percent,"label":f"{stage_name} | {percent:.1f} % | Größe {size_text} | Speed {speed_text}"})
-                elif event_kind == "progress" and event_value == "end":
-                    self.render_queue.put({"kind":"progress","percent":100.0,"label":f"{stage_name} | 100.0 % | Größe {size_text} | Speed {speed_text}"})
-        if self.proc.stderr is not None: stderr_parts.append(self.proc.stderr.read())
-        rc = self.proc.wait(); self.proc = None
-        return rc, "\n".join(stderr_parts).strip()
-
-    def _render_worker_video(self, media, times, out):
+    def _start_render(self, audio_only):
+        if self.progress_win is not None:
+            return
         try:
-            ffmpeg = self._ffmpeg(); out_dir = out.parent; out_dir.mkdir(parents=True, exist_ok=True)
-            audio_filter, count, interval_mode = self._audio_filter_from_times(times); temp_audio = out_dir / (out.stem + ".tmp_bleep.wav")
-            self.render_queue.put({"kind":"progress","percent":2.0,"label":f"Schritt 1/2: Audio wird gebleept ({count} Bleep(s), {'Intervall-Times' if interval_mode else 'Punkt-Times'})","indeterminate":True})
-            cmd1 = [ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-i", str(media), "-filter_complex", audio_filter, "-map", "[aout]", "-c:a", "pcm_s16le", str(temp_audio)]
-            res1 = self._run_simple_cmd(cmd1)
-            if self.cancel_requested.is_set():
-                raise RuntimeError("__cancelled__")
-            if res1.returncode != 0:
-                raise RuntimeError((res1.stderr or res1.stdout or "Fehler in Schritt 1")[:5000])
-            self.render_queue.put({"kind":"progress","percent":15.0,"label":f"Schritt 1/2 abgeschlossen | {_fmt_mb(temp_audio.stat().st_size if temp_audio.exists() else 0)}","indeterminate":False})
-            duration = (self.media_info or {}).get("duration",0.0)
-            cmd2 = [ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-progress", "pipe:1", "-nostats", "-i", str(media), "-i", str(temp_audio), "-map", "0:v:0", "-map", "1:a:0"]
-            scale = SCALE_OPTIONS.get(self.scale_display.get(), "1280:-2")
-            if scale != "iw:-2": cmd2 += ["-vf", f"scale={scale}"]
-            codec = self._effective_video_codec(); preset = self._effective_preset(); cmd2 += ["-c:v", codec, "-preset", preset]; cmd2 += (["-cq", str(self.crf_var.get())] if codec == "h264_nvenc" else ["-crf", str(self.crf_var.get())]); cmd2 += ["-c:a", "aac", "-b:a", self.audio_bitrate_var.get()]
-            if self.faststart_var.get(): cmd2 += ["-movflags", "+faststart"]
-            cmd2 += [str(out)]
-            rc2, err2 = self._run_video_progress_cmd(cmd2, duration, "Schritt 2/2: Video wird mit fertiger Audiospur erzeugt")
-            if self.cancel_requested.is_set():
-                raise RuntimeError("__cancelled__")
-            if rc2 != 0: raise RuntimeError((err2 or "Fehler in Schritt 2")[:5000])
-            self._cleanup_temp_file(temp_audio)
-            self.render_queue.put({"kind":"done","message":f"Gebleeptes Video erzeugt: {out.name}\nAusgabeordner: {out_dir}"})
-        except Exception as e:
-            self._cleanup_temp_file(temp_audio if "temp_audio" in locals() else None)
-            try:
-                if out.exists() and self.cancel_requested.is_set():
-                    out.unlink()
-            except Exception:
-                pass
-            self.proc = None
-            if str(e) == "__cancelled__":
-                self.render_queue.put({"kind":"cancelled","message":"Rendern wurde abgebrochen."})
-            else:
-                self.render_queue.put({"kind":"error","message":f"Rendern fehlgeschlagen: {e}"})
+            cmd, out, _ = self._export_command(audio_only)
+            duration = self.media_info.get("duration", 0)
+            self._show_progress_window()
+        except Exception as exc:
+            self._set_status(f"Export fehlgeschlagen: {exc}")
+            return
 
-    def _render_worker_audio(self, media, times, out):
-        try:
-            ffmpeg = self._ffmpeg(); out.parent.mkdir(parents=True, exist_ok=True)
-            audio_filter, count, interval_mode = self._audio_filter_from_times(times)
-            self.render_queue.put({"kind":"progress","percent":5.0,"label":f"Audio wird gebleept ({count} Bleep(s), {'Intervall-Times' if interval_mode else 'Punkt-Times'})","indeterminate":True})
-            cmd = [ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-i", str(media), "-filter_complex", audio_filter, "-map", "[aout]"]
-            if AUDIO_CODEC_OPTIONS.get(self.audio_codec_display.get(), "aac") == "mp3": cmd += ["-c:a", "libmp3lame", "-b:a", self.audio_bitrate_var.get()]
-            else: cmd += ["-c:a", "aac", "-b:a", self.audio_bitrate_var.get()]
-            cmd += [str(out)]
-            res = self._run_simple_cmd(cmd)
-            if self.cancel_requested.is_set():
-                raise RuntimeError("__cancelled__")
-            if res.returncode != 0: raise RuntimeError((res.stderr or res.stdout or "Fehler beim Audioexport")[:5000])
-            self.render_queue.put({"kind":"done","message":f"Gebleeptes Audio erzeugt: {out.name}\nAusgabeordner: {out.parent}"})
-        except Exception as e:
+        def worker():
             try:
-                if out.exists() and self.cancel_requested.is_set():
-                    out.unlink()
-            except Exception:
-                pass
-            self.proc = None
-            if str(e) == "__cancelled__":
-                self.render_queue.put({"kind":"cancelled","message":"Audioexport wurde abgebrochen."})
-            else:
-                self.render_queue.put({"kind":"error","message":f"Audioexport fehlgeschlagen: {e}"})
+                with staged_output(out) as pending:
+                    cmd[-1] = str(pending)
+                    run_render_command(cmd, pending.parent, duration, self.render_queue.put,
+                                       self.cancel_requested, lambda proc: setattr(self, "proc", proc))
+                self.render_queue.put({"kind": "done", "message": f"Export abgeschlossen: {out.name}"})
+            except InterruptedError as exc:
+                self.render_queue.put({"kind": "cancelled", "message": str(exc)})
+            except Exception as exc:
+                self.render_queue.put({"kind": "error", "message": f"Export fehlgeschlagen: {exc}"})
+
+        threading.Thread(target=worker, daemon=True).start()
+        self.after(150, self._poll_render_queue)
 
     def run_render_video(self):
-        try:
-            p, media, times, output_name = self._get_paths()
-            if media.suffix.lower() in {".wav", ".mp3", ".m4a", ".aac", ".flac", ".ogg"} or not self.media_info.get("has_video", True):
-                self._set_status("Für reine Audiodateien bitte 'Gebleeptes Audio erzeugen' verwenden.")
-                return
-            out = self._output_video_dir(p) / ((output_name or f"{media.stem}_bleeped_web").removesuffix(".mp4") + ".mp4")
-            self._show_progress_window(); self.progress_text_var.set("Export wird vorbereitet …")
-            threading.Thread(target=self._render_worker_video, args=(media, times, out), daemon=True).start(); self.after(150, self._poll_render_queue)
-        except Exception as e:
-            self._hide_progress_window(); self._set_status(f"Rendern fehlgeschlagen: {e}")
+        self._start_render(audio_only=False)
 
     def run_render_audio(self):
-        try:
-            p, media, times, output_name = self._get_paths()
-            ext = ".mp3" if AUDIO_CODEC_OPTIONS.get(self.audio_codec_display.get(), "aac") == "mp3" else ".m4a"
-            out = self._output_audio_dir(p) / (Path(output_name or f"{media.stem}_bleeped").stem + ext)
-            self._show_progress_window(); self.progress_text_var.set("Audioexport wird vorbereitet …")
-            threading.Thread(target=self._render_worker_audio, args=(media, times, out), daemon=True).start(); self.after(150, self._poll_render_queue)
-        except Exception as e:
-            self._hide_progress_window(); self._set_status(f"Audioexport fehlgeschlagen: {e}")
+        self._start_render(audio_only=True)

@@ -3,27 +3,27 @@ __pycache__/
 *.py[cod]
 *$py.class
 
-# Virtual environments
+# Virtuelle Umgebungen
 .venv/
 venv/
 env/
 ENV/
 
-# Build and packaging
+# Build und Paketierung
 build/
 dist/
 *.egg-info/
 .eggs/
 
-# Installer / packaging leftovers
+# Überbleibsel von Installation und Paketierung
 pip-wheel-metadata/
 
-# Logs and reports
+# Protokolle und Berichte
 *.log
 logs/
 05_logs/
 
-# Test and cache tools
+# Testwerkzeuge und Zwischenspeicher
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
@@ -37,7 +37,7 @@ test_material/
 tools/function_smoke_test.py
 tools/gui_full_test.py
 
-# Jupyter / editors / OS
+# Jupyter, Editoren und Betriebssystem
 .ipynb_checkpoints/
 .vscode/
 .idea/
@@ -45,7 +45,7 @@ tools/gui_full_test.py
 Thumbs.db
 desktop.ini
 
-# Local project/runtime data
+# Lokale Projekt- und Laufzeitdaten
 04_output/
 01_input/
 02_transcription/
@@ -53,22 +53,42 @@ desktop.ini
 06_presets/
 99_config/
 
-# Temporary files
+# Temporäre Dateien
 *.tmp
 *.temp
 ~$*
 *.bak
 
-# Environment files
+# Dateien mit Umgebungsvariablen
 .env
 .env.*
 
-# Optional local archives
+# Optionale lokale Archive
 *.zip
 
-# Local Word working copies of manuals
+# Lokale Word-Arbeitskopien der Handbücher
 *.docx
 
-# Generated handbook exports
+# Generierte Handbuchexporte
 docs/Bleepling_Benutzerhandbuch.html
 docs/Bleepling_Benutzerhandbuch.pdf
+
+# Lokale Arbeitsunterlagen, Projektzustand und Quellmedien
+/docs/Projektplanung.md
+07_documents/
+99_scripts/
+*.sqlite
+*.sqlite3
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite3-wal
+*.sqlite3-shm
+*.mp4
+*.mkv
+*.mov
+*.webm
+*.mp3
+*.m4a
+*.wav
+*.pfx
+*.key

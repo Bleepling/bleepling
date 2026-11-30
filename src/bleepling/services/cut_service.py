@@ -7,6 +7,8 @@ import shutil
 import subprocess
 from pathlib import Path
 
+from bleepling.utils.file_io import atomic_write_text, staged_output
+
 from bleepling.services.time_service import format_time_point, parse_time_point
 
 
@@ -61,7 +63,7 @@ class CutService:
                 "-of", "default=noprint_wrappers=1:nokey=1",
                 str(media_path),
             ]
-            result = subprocess.run(cmd, capture_output=True, text=True, check=True)
+            result = subprocess.run(cmd, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), capture_output=True, text=True, check=True)
             return float((result.stdout or "").strip())
         except Exception:
             return None
@@ -77,12 +79,18 @@ class CutService:
     def working_manifest_path(self, working_video_path: Path) -> Path:
         return working_video_path.with_suffix(".json")
 
+    @staticmethod
+    def _file_signature(path: Path) -> dict:
+        stat = path.stat()
+        return {"name": path.name, "size": stat.st_size, "mtime_ns": stat.st_mtime_ns}
+
     def write_working_manifest(self, working_video_path: Path, source_files: list[Path]) -> None:
         payload = {
             "sources": [p.name for p in source_files],
-            "source_count": len(source_files),
+            "source_files": [self._file_signature(p) for p in source_files],
+            "output": self._file_signature(working_video_path),
         }
-        self.working_manifest_path(working_video_path).write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+        atomic_write_text(self.working_manifest_path(working_video_path), json.dumps(payload, ensure_ascii=False, indent=2))
 
     def list_working_videos(self, project) -> list[Path]:
         directory = self.working_video_dir(project)
@@ -91,29 +99,16 @@ class CutService:
     def find_matching_working_video(self, project, source_files: list[Path]) -> Path | None:
         if not source_files:
             return None
-        wanted = [p.name for p in source_files]
-        wanted_stem = self.derive_working_video_stem(source_files)
-        candidates = self.list_working_videos(project)
-        # 1. Exact manifest match
-        for path in candidates:
-            manifest = self.working_manifest_path(path)
-            if manifest.exists():
-                try:
-                    data = json.loads(manifest.read_text(encoding="utf-8"))
-                    if data.get("sources") == wanted:
-                        return path
-                except Exception:
-                    pass
-        # 2. Name fallback
-        named = self.working_video_dir(project) / f"{wanted_stem}.mp4"
-        if named.exists():
-            return named
-        # 3. Single-source relaxed fallback
-        if len(source_files) == 1:
-            stem = self.sanitize_filename(source_files[0].stem, "video")
-            for path in candidates:
-                if path.stem.lower().startswith(stem.lower()):
+        if not all(path.is_file() for path in source_files):
+            return None
+        wanted = [self._file_signature(p) for p in source_files]
+        for path in self.list_working_videos(project):
+            try:
+                manifest = json.loads(self.working_manifest_path(path).read_text(encoding="utf-8"))
+                if manifest.get("source_files") == wanted and manifest.get("output") == self._file_signature(path):
                     return path
+            except (OSError, ValueError, AttributeError):
+                continue
         return None
 
     def build_working_video(
@@ -131,6 +126,16 @@ class CutService:
             raise ValueError("Es wurden keine Quellvideos ausgewählt.")
         stem = output_stem or self.derive_working_video_stem(source_files)
         target = self.working_video_dir(project) / f"{self.sanitize_filename(stem, 'arbeitsvideo')}.mp4"
+        if target.exists():
+            matching = self.find_matching_working_video(project, source_files)
+            if matching and not output_stem:
+                target = matching
+            elif matching != target:
+                base = target
+                index = 2
+                while target.exists():
+                    target = base.with_stem(f"{base.stem}_{index}")
+                    index += 1
         if len(source_files) == 1:
             cmd = [
                 ffmpeg, "-y",
@@ -184,6 +189,10 @@ class CutService:
             raise ValueError("Ende muss hinter Beginn liegen.")
         name = self.sanitize_filename(title, "clip")
         target = self.clips_output_dir(project) / f"{name}.mp4"
+        index = 2
+        while target.exists():
+            target = self.clips_output_dir(project) / f"{name}_{index}.mp4"
+            index += 1
         cmd = [
             ffmpeg, "-y",
             "-ss", self.seconds_to_ts(start_s),
@@ -209,31 +218,21 @@ class CutService:
         else:
             raise RuntimeError("Der Zielpfad kann auf diesem System nicht automatisch geöffnet werden.")
 
-    def _run(self, cmd: list[str], error_prefix: str, proc_callback=None, cancel_event=None, output_path: Path | None = None) -> None:
-        proc = None
-        try:
-            proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-            if callable(proc_callback):
-                proc_callback(proc)
-            stdout, stderr = proc.communicate()
-            if cancel_event is not None and getattr(cancel_event, "is_set", lambda: False)():
-                raise RenderCancelledError("Renderprozess wurde abgebrochen.")
-            if proc.returncode != 0:
-                msg = (stderr or stdout or "").strip()
-                raise RuntimeError(f"{error_prefix} {msg}".strip())
-        except subprocess.CalledProcessError as exc:
-            msg = (exc.stderr or exc.stdout or "").strip()
-            raise RuntimeError(f"{error_prefix} {msg}".strip()) from exc
-        except RenderCancelledError:
-            if output_path and output_path.exists():
-                try:
-                    output_path.unlink()
-                except Exception:
-                    pass
-            raise
-        finally:
-            if callable(proc_callback):
-                try:
+    def _run(self, cmd: list[str], error_prefix: str, proc_callback=None, cancel_event=None, *, output_path: Path) -> None:
+        with staged_output(output_path) as pending:
+            cmd = [cmd[0], "-nostdin", "-loglevel", "error", *cmd[1:-1], str(pending)]
+            try:
+                with subprocess.Popen(cmd, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                                      text=True, encoding="utf-8", errors="replace") as proc:
+                    if callable(proc_callback):
+                        proc_callback(proc)
+                    if cancel_event is not None and cancel_event.is_set():
+                        proc.terminate()
+                    _, stderr = proc.communicate()
+                    if cancel_event is not None and cancel_event.is_set():
+                        raise RenderCancelledError("Renderprozess wurde abgebrochen.")
+                    if proc.returncode:
+                        raise RuntimeError(f"{error_prefix} {stderr[-5000:]}".strip())
+            finally:
+                if callable(proc_callback):
                     proc_callback(None)
-                except Exception:
-                    pass

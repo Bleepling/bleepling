@@ -37,7 +37,7 @@ Wenn alles geklappt hat, hast du am Ende:
 
 Die wichtigste Startdatei ist später:
 
-`start_bleepling.bat`
+`start_bleepling.vbs`
 
 ## 2. Was die seltsamen Wörter bedeuten
 
@@ -152,7 +152,7 @@ Du hast jetzt einen echten Ordner, nicht mehr nur die ZIP-Datei.
 Gehe in diesen entpackten Ordner hinein. Dort solltest du unter anderem sehen:
 
 - `requirements.txt`
-- `start_bleepling.bat`
+- `start_bleepling.vbs`
 - `start_bleepling_debug.bat`
 - `src`
 
@@ -326,7 +326,7 @@ dir
 Dann solltest du in der Ausgabe unter anderem sehen:
 
 - `requirements.txt`
-- `start_bleepling.bat`
+- `start_bleepling.vbs`
 - `src`
 
 Wenn du das nicht siehst, bist du im falschen Ordner.
@@ -363,7 +363,7 @@ Wenn Windows fragt, ob etwas erlaubt werden soll, lies den Text kurz und bestät
 
 Gehe in den Bleepling-Ordner zurück und doppelklicke auf:
 
-`start_bleepling.bat`
+`start_bleepling.vbs`
 
 ### Wenn nichts passiert oder etwas unklar ist
 
@@ -385,7 +385,7 @@ Beim ersten echten Transkriptionslauf kann Bleepling zusätzlich ein Sprachmodel
 
 ### FFmpeg wird geprüft
 
-Im Reiter **Einstellungen / Logs** kannst du prüfen, ob Python, FFmpeg und weitere Dinge korrekt gefunden werden.
+Unter **Werkzeuge → Einstellungen / Logs** kannst du prüfen, ob Python, FFmpeg und weitere Dinge korrekt gefunden werden.
 
 ### VLC kann fehlen
 
@@ -395,7 +395,7 @@ Wenn VLC nicht installiert ist, funktionieren Teile der Vorschau möglicherweise
 
 Im Alltag brauchst du normalerweise nur noch diese Datei:
 
-`start_bleepling.bat`
+`start_bleepling.vbs`
 
 Wenn etwas seltsam ist, nimm stattdessen:
 
@@ -440,7 +440,7 @@ Lösung:
 1. Mit `dir` prüfen, was im aktuellen Ordner liegt
 2. nur dann den Installationsbefehl ausführen, wenn du dort `requirements.txt` wirklich siehst
 
-### Fehler 4: Doppelklick auf `start_bleepling.bat` schließt sich sofort
+### Fehler 4: Nach dem Doppelklick auf `start_bleepling.vbs` erscheint kein Programmfenster
 
 Lösung:
 
@@ -459,7 +459,7 @@ Lösung:
 
 1. VLC normal von der offiziellen Seite installieren
 2. Bleepling neu starten
-3. im Reiter **Einstellungen / Logs** die Prüfung ausführen
+3. unter **Werkzeuge → Einstellungen / Logs** die Prüfung ausführen
 
 ### Fehler 6: Die Transkription läuft nicht
 
@@ -473,7 +473,7 @@ Lösung:
 
 1. Bleepling schließen
 2. `start_bleepling_debug.bat` starten
-3. im Reiter **Einstellungen / Logs** die Prüfung ausführen
+3. unter **Werkzeuge → Einstellungen / Logs** die Prüfung ausführen
 4. Fehlermeldung notieren
 
 ## 13. Wenn du möglichst wenig installieren willst
@@ -523,4 +523,4 @@ Wenn du bis hier gekommen bist und Bleepling startet, hast du den schwersten Tei
 
 Ab dann ist der wichtigste Satz:
 
-**Zum normalen Start doppelklicke ich auf `start_bleepling.bat`.**
+**Zum normalen Start doppelklicke ich auf `start_bleepling.vbs`.**

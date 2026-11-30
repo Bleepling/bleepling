@@ -2,6 +2,21 @@
 
 Diese Checkliste dient dazu, einen öffentlichen Release von **Bleepling** vor der Veröffentlichung systematisch zu prüfen.
 
+## Prüffassung 1.6.0
+
+- [x] Öffentliche Namensnennung im bestehenden Software-Lizenzvermerk bestätigt. Der Geltungsbereich wird im README und in den Hinweisen zu Drittkomponenten erläutert.
+- [x] Herkunft der Vogelgrafiken und abgeleiteten Symbole in den Hinweisen zu Drittkomponenten dokumentiert.
+- [x] Die Sprachprobe wird beim ersten Leistungstest lokal erzeugt. Das Release enthält keine WAV-Datei.
+
+## Lokale Prüfung vor dem gemeinsamen Upload
+
+- [ ] Bedienkomfort des integrierten Handbuchs anhand der vereinbarten Referenz vergleichen, die gewünschten Funktionen umsetzen und im fertigen Programm ausprobieren.
+- [ ] Änderungen seit der letzten Handbuchprüfung mit den sechs sichtbaren Arbeitsschritten abgleichen. Abbildungen mit synthetischen Medien prüfen und bei geänderter Bedienung erneuern.
+- [ ] Mit `git status --short --untracked-files=all` die Kandidaten prüfen. Nur beabsichtigte Dateien vormerken. Vor dem Commit `git diff --cached --name-status` und `git diff --cached` durchsehen.
+- [ ] Beispiele, Bildinhalte, Dateimetadaten, Protokolle, Kontaktdaten und lokale Pfade kontrollieren. Projektunterlagen, personenbezogene Transkripte und fremde Wortbildmarken gehören nicht in das Paket.
+- [ ] Lizenzvermerke und Git-Autorendaten einschließlich der zu übertragenden Historie prüfen. Der öffentliche Meldeweg muss erreichbar sein.
+- [ ] Das tatsächliche Release-Archiv anhand seiner Inhaltsliste prüfen. Ein direkt gepackter Arbeitsordner kann auch von Git ignorierte Dateien enthalten.
+
 ## 1. Lizenz und Grunddokumente
 
 - [ ] `LICENSE` ist vorhanden und enthält die gewünschte Lizenz
@@ -22,6 +37,7 @@ Diese Checkliste dient dazu, einen öffentlichen Release von **Bleepling** vor d
 
 ## 3. Aufräumen vor Veröffentlichung
 
+- [x] Entscheidung für 1.6.0 dokumentiert. Die Fülllautprüfung bleibt optional enthalten. Ein weiterer Hörtest wurde zurückgestellt. Handbuch und Versionshinweise beschreiben die mögliche Ungenauigkeit.
 - [ ] `__pycache__`-Ordner entfernt
 - [ ] `*.pyc`-Dateien entfernt
 - [ ] `*.old`-Dateien entfernt oder bewusst ausgelagert

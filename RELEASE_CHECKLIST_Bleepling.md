@@ -1,4 +1,6 @@
-# Release Checklist
+# Historische Release-Checkliste bis 1.5.3
+
+Für die nächste Veröffentlichung gilt die [aktuelle Release-Checkliste](RELEASE_CHECKLIST.md).
 
 Diese Checkliste dient dazu, einen öffentlichen Release von **Bleepling** vor der Veröffentlichung systematisch zu prüfen.
 

@@ -40,11 +40,7 @@ Bei wiederholten oder schweren Verstößen kann die weitere Mitarbeit oder Teiln
 
 ## Meldung von Problemen
 
-Wenn es im Zusammenhang mit dem Verhalten anderer Beteiligter Probleme gibt, wende dich bitte an:
-
-**Andreas Ritz**
-
-E-Mail: bleepling@email.de
+Wende Dich bei einem Vorfall vertraulich an die Projektbetreuung. Nutze den für das Projekt veröffentlichten privaten Kontaktweg.
 
 ## Grundsatz
 

@@ -1,9 +1,15 @@
 Pillow
-faster-whisper
-ctranslate2
+faster-whisper==1.2.1
+ctranslate2==4.9.0
+# faster-whisper 1.2.1 verwendet das Argument metadata_errors, das mit PyAV 19 entfallen ist.
+av>=16,<19
 openpyxl
 python-docx
 pdfplumber
 pypdf
-PyPDF2
 python-vlc
+# Lokale Erkennung von Personennamen in deutschen Texten für die geführte Prüfung.
+spacy==3.8.18
+de-core-news-sm @ https://github.com/explosion/spacy-models/releases/download/de_core_news_sm-3.8.0/de_core_news_sm-3.8.0-py3-none-any.whl
+
+spylls==0.1.7

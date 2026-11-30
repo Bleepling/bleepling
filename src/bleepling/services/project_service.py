@@ -3,7 +3,9 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from bleepling.models.project import Project
+from bleepling.utils.file_io import atomic_write_text
+
+from bleepling.models.project import Project, COMPACT_EXPORT_SETTINGS
 
 
 class ProjectService:
@@ -53,12 +55,15 @@ class ProjectService:
             target = root_path / rel_file
             target.parent.mkdir(parents=True, exist_ok=True)
             if not target.exists():
-                target.write_text(content, encoding="utf-8")
+                atomic_write_text(target, content, encoding="utf-8")
 
     def create_project(self, base_dir: Path, project_name: str) -> Project:
         safe_name = project_name.strip()
         if not safe_name:
             raise ValueError("Der Projektname darf nicht leer sein.")
+
+        if Path(safe_name).name != safe_name or safe_name in {".", ".."}:
+            raise ValueError("Bitte einen einzelnen Ordnernamen angeben.")
 
         root_path = base_dir / safe_name
         if root_path.exists() and any(root_path.iterdir()):
@@ -67,6 +72,7 @@ class ProjectService:
         self.ensure_project_structure(root_path)
 
         project = Project(name=safe_name, root_path=root_path)
+        project.write_settings(COMPACT_EXPORT_SETTINGS)
         self.save_project(project)
         return project
 
@@ -79,14 +85,12 @@ class ProjectService:
             "version": project.version,
             "metadata": project.metadata,
         }
-        project.project_file.write_text(
+        atomic_write_text(project.project_file,
             json.dumps(payload, indent=2, ensure_ascii=False),
             encoding="utf-8",
         )
 
     def load_project(self, project_root: Path) -> Project:
-        self.ensure_project_structure(project_root)
-
         project_file = project_root / "99_config" / "project.json"
         if not project_file.exists():
             raise FileNotFoundError("project.json wurde nicht gefunden.")
@@ -94,7 +98,7 @@ class ProjectService:
         payload = json.loads(project_file.read_text(encoding="utf-8"))
         project = Project(
             name=payload["name"],
-            root_path=Path(payload["root_path"]),
+            root_path=project_root.resolve(),
             language=payload.get("language", "de"),
             theme=payload.get("theme", "dark"),
             version=payload.get("version", "1"),
@@ -105,17 +109,9 @@ class ProjectService:
         return project
 
     def validate_project(self, project_root: Path) -> list[str]:
-        # Fehlende Standardordner und neue Erweiterungsordner werden automatisch ergänzt,
-        # damit ältere Projekte weiterhin ohne manuelle Nacharbeit geladen werden können.
-        self.ensure_project_structure(project_root)
-
-        missing: list[str] = []
-        for rel_dir in self.REQUIRED_DIRS:
-            if not (project_root / rel_dir).exists():
-                missing.append(rel_dir)
-        if not (project_root / "99_config" / "project.json").exists():
-            missing.append("99_config/project.json")
-        return missing
+        if not (project_root / "99_config" / "project.json").is_file():
+            return ["99_config/project.json"]
+        return []
 
     def get_project_summary(self, project: Project) -> dict[str, str]:
         return {

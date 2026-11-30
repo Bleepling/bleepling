@@ -1,7 +1,11 @@
 from __future__ import annotations
+from bleepling.utils.window_placement import AnchoredDialog
 import tkinter as tk
 from tkinter import ttk, filedialog
 from pathlib import Path
+
+from bleepling.utils.file_io import atomic_write_text, staged_output
+from bleepling.utils.background import run_background
 import shutil, json, re
 from difflib import SequenceMatcher
 
@@ -45,7 +49,7 @@ def _safe_read_lines(path: Path):
 
 
 def _safe_write_lines(path: Path, lines):
-    path.write_text("\n".join(lines).strip() + ("\n" if lines else ""), encoding="utf-8")
+    atomic_write_text(path, "\n".join(lines).strip() + ("\n" if lines else ""), encoding="utf-8")
 
 
 def _write_point_times_lines(path: Path, lines):
@@ -498,14 +502,13 @@ class BleepingTab(ttk.Frame):
     def _show_progress_window(self):
         if self.progress_win is not None:
             return
-        win = tk.Toplevel(self)
+        win = AnchoredDialog(self, kind="bleeping_tab._show_progress_window")
         win.title("Bleepling arbeitet")
         win.transient(self.winfo_toplevel())
         try:
             win.attributes("-topmost", True)
         except Exception:
             pass
-        win.resizable(False, False)
         frame = ttk.Frame(win, padding=18)
         frame.pack(fill="both", expand=True)
 
@@ -523,27 +526,12 @@ class BleepingTab(ttk.Frame):
         )
         ttk.Label(frame, text=msg, justify="center").pack()
 
-        win.update_idletasks()
-        root = self.winfo_toplevel()
-        try:
-            rx = root.winfo_rootx()
-            ry = root.winfo_rooty()
-            rw = root.winfo_width()
-            rh = root.winfo_height()
-            ww = win.winfo_width()
-            wh = win.winfo_height()
-            x = rx + max(0, (rw - ww) // 2)
-            y = ry + max(0, (rh - wh) // 2)
-            win.geometry(f"+{x}+{y}")
-        except Exception:
-            pass
-
         self.progress_win = win
         try:
             self.app.set_running(True)
         except Exception:
             pass
-        win.update()
+        win.update_idletasks()
 
     def _hide_progress_window(self):
         try:
@@ -602,7 +590,7 @@ class BleepingTab(ttk.Frame):
         }
         payload["participant_import"] = participant_state
         self.app.project.app_state_file.parent.mkdir(parents=True, exist_ok=True)
-        self.app.project.app_state_file.write_text(
+        atomic_write_text(self.app.project.app_state_file,
             json.dumps(payload, indent=2, ensure_ascii=False) + "\n",
             encoding="utf-8",
         )
@@ -941,6 +929,8 @@ class BleepingTab(ttk.Frame):
             self._persist_participant_import_state()
         _safe_write_lines(p.blocklist_file, current_entries)
         _safe_write_lines(p.allowlist_file, [x.strip() for x in self.allow_text.get("1.0", "end").splitlines() if x.strip()])
+        if self in getattr(self.app,"saved_editors",{}):
+            self.app.remember_editor(self)
         self._set_status("Projekt gespeichert: Listen wurden gesichert.")
 
 
@@ -992,61 +982,73 @@ class BleepingTab(ttk.Frame):
             return
         target = self.app.project.candidates_raw_dir / Path(path).name
         if Path(path) != target:
-            shutil.copy2(path, target)
+            with staged_output(target) as pending:
+                shutil.copy2(path, pending)
         self.refresh()
         self.candidate_var.set(target.name)
         self._set_status(f"Kandidaten-Datei gewählt: {target.name}")
 
-    def make_wav(self):
-        if not self.app.project or not self.video_var.get():
+    def _start_media_job(self, label, work, apply, on_complete):
+        if self.progress_win is not None:
+            self._set_status("Eine Medienverarbeitung läuft bereits.")
+            return
+        project = self.app.project
+        self._show_progress_window()
+        self._set_status(f"{label} läuft …")
+
+        def finished(result):
+            self._hide_progress_window()
+            if self.app.project is not project:
+                return
+            try:
+                message = apply(result.result())
+                if on_complete:
+                    on_complete()
+                self._set_status(message)
+            except Exception as exc:
+                self._set_status(f"{label} fehlgeschlagen: {exc}")
+
+        run_background(self, work, finished)
+
+    def make_wav(self, on_complete=None):
+        project = self.app.project
+        if not project or not self.video_var.get():
             self._set_status("Bitte zuerst Projekt und Videodatei wählen.")
             return
-        video = self.app.project.input_video_dir / self.video_var.get()
-        try:
-            wav = self.bleeping_service.create_wav_from_video(self.app.project, video)
-            self.refresh()
-            self.wav_var.set(wav.name)
-            self._set_status(f"WAV erzeugt: {wav.name}")
-        except Exception as e:
-            self._set_status(f"WAV-Erzeugung fehlgeschlagen: {e}")
+        video = project.input_video_dir / self.video_var.get()
 
-    def make_words_json(self):
-        if not self.app.project or not self.wav_var.get():
+        def apply(wav):
+            self.wav_combo["values"] = _list_files(project.transcription_wav_dir, {".wav"})
+            self.wav_var.set(wav.name)
+            return f"WAV erzeugt: {wav.name}"
+
+        self._start_media_job("WAV-Erzeugung", lambda: self.bleeping_service.create_wav_from_video(project, video),
+                              apply, on_complete)
+
+    def make_words_json(self, on_complete=None):
+        project = self.app.project
+        if not project or not self.wav_var.get():
             self._set_status("Bitte zuerst eine WAV-Datei wählen.")
             return
+        wav = project.transcription_wav_dir / self.wav_var.get()
+        settings = project.read_settings()
 
-        wav = self.app.project.transcription_wav_dir / self.wav_var.get()
-
-        self._show_progress_window()
-        self._set_status("Transkription gestartet ...")
-        try:
-            self.app.update_idletasks()
-        except Exception:
-            pass
-
-        try:
-            settings = {}
-            try:
-                settings = self.app.project.read_settings()
-            except Exception:
-                settings = {}
-
+        def work():
             out = self.bleeping_service.transcribe_wav_to_words_json(
-                self.app.project,
-                wav,
-                model=str(settings.get("whisper_model", "medium")),
-                device=str(settings.get("transcription_mode", "auto")),
-                compute_type=str(settings.get("compute_type", "float16")),
-                extra_cuda_paths=str(settings.get("extra_cuda_paths", "")),
-            )
-            self.refresh()
+                project, wav, model=settings["whisper_model"], device=settings["transcription_mode"],
+                compute_type=settings["compute_type"], extra_cuda_paths=settings["extra_cuda_paths"])
+            candidates = self.bleeping_service.generate_candidate_file_from_words_json(project, out)
+            return out, candidates
+
+        def apply(files):
+            out, candidates = files
+            self.json_combo["values"] = _list_files(project.transcription_json_dir, {".json"})
+            self.candidate_combo["values"] = _list_files(project.candidates_raw_dir, {".txt"})
             self.json_var.set(out.name)
-            self.make_candidates(auto_only=True)
-            self._set_status(f"words.json erzeugt: {out.name}")
-        except Exception as e:
-            self._set_status(f"Transkription fehlgeschlagen: {e}")
-        finally:
-            self._hide_progress_window()
+            self.candidate_var.set(candidates.name)
+            return f"Transkript und Kandidaten erzeugt: {out.name}"
+
+        self._start_media_job("Transkription", work, apply, on_complete)
 
     def make_candidates(self, auto_only=False):
         try:
@@ -1081,10 +1083,11 @@ class BleepingTab(ttk.Frame):
                 names.append(parts[1])
         names = sorted(set(names))
         self.block_text.delete("1.0", "end")
-        self.block_text.insert("1.0", "\n".join(names[:200]))
-        self._set_status(f"Blocklist aus Kandidaten-Datei gefüllt. Übernommen: {min(len(names), 200)} Einträge.")
+        self.block_text.insert("1.0", "\n".join(names))
+        self._set_status(f"Blocklist aus Kandidaten-Datei gefüllt. Übernommen: {len(names)} Einträge.")
 
     def evaluate(self):
+        self._review_source = None
         if not self.app.project or not self.candidate_var.get():
             self._set_status("Bitte zuerst eine Kandidaten-Datei wählen.")
             return
@@ -1095,7 +1098,11 @@ class BleepingTab(ttk.Frame):
         block_thr = int(self.block_thr.get())
         allow_thr = int(self.allow_thr.get())
 
-        entries = self.bleeping_service.parse_candidate_file(path)
+        try:
+            source, entries = self.bleeping_service.read_candidate_snapshot(path)
+        except OSError:
+            self._set_status("Die gewählte Kandidatendatei konnte nicht gelesen werden.")
+            return
         decisions = self.bleeping_service.evaluate_candidates(
             entries=entries,
             blocklist_text=blocklist_text,
@@ -1124,6 +1131,9 @@ class BleepingTab(ttk.Frame):
             f"Bleepen: {summary.get('bleepen', 0)} | Erlaubt: {summary.get('erlaubt', 0)} | "
             f"Prüfen: {summary.get('prüfen', 0)} | Ignorieren: {summary.get('ignorieren', 0)}"
         )
+        self._review_source = source
+        return source
+
     def _select_all_preview_rows(self, event=None):
         items = self.preview.get_children("")
         if items:
@@ -1223,8 +1233,9 @@ class BleepingTab(ttk.Frame):
         return rows
 
     def create_point_times_from_preview(self):
-        if not self.app.project or not self.candidate_var.get():
-            self._set_status("Bitte zuerst eine Kandidaten-Datei wählen.")
+        source = getattr(self, "_review_source", None)
+        if source is None or not source.matches(self.app.project, self.candidate_var.get()):
+            self._set_status("Bitte die aktuell gewählte Kandidatendatei zuerst auswerten.")
             return
 
         stem = Path(self.candidate_var.get()).stem
@@ -1248,8 +1259,8 @@ class BleepingTab(ttk.Frame):
         )
 
     def create_times_from_preview(self):
-        # Transitional compatibility wrapper: this preview path still writes
-        # point-based .times.txt files for the existing workflow.
+        # Für den bisherigen Arbeitsablauf schreibt die Vorschau während der Umstellung weiterhin
+        # .times.txt-Dateien mit einzelnen Zeitpunkten.
         self.create_point_times_from_preview()
 
     def quick(self):

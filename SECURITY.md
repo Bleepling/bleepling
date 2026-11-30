@@ -22,12 +22,7 @@ Nicht jeder Fehler ist automatisch ein Sicherheitsproblem. Normale Funktionsfehl
 
 ## Bitte keine öffentlichen Sicherheitsmeldungen als Erstmeldung
 
-Wenn du glaubst, eine echte Sicherheitslücke gefunden zu haben, melde sie bitte **nicht zuerst öffentlich** über ein Issue oder in Diskussionen, sondern zunächst direkt per E-Mail.
-
-## Kontakt für Sicherheitsmeldungen
-
-**Andreas Ritz**  
-E-Mail: bleepling@email.de
+Vertrauliche Meldungen erreichen die Projektbetreuung unter bleepling@email.de. Wenn GitHub unter **Security** die Funktion **Report a vulnerability** anbietet, kannst Du auch diesen privaten Meldeweg verwenden.
 
 Bitte beschreibe dabei möglichst genau:
 
@@ -45,7 +40,7 @@ Sicherheitsmeldungen sollen nach Möglichkeit zeitnah geprüft und eingeordnet w
 
 ## Unterstützte Versionen
 
-Aktiv unterstützt wird im Zweifel nur der jeweils aktuelle veröffentlichte Projektstand. Für das anstehende Release ist dies der Stand **1.5.3**.
+Aktiv unterstützt wird im Zweifel nur der jeweils aktuelle veröffentlichte Projektstand.
 
 Ältere Zwischenstände, experimentelle Branches oder lokale Testfassungen können von dieser Unterstützung abweichen.
 

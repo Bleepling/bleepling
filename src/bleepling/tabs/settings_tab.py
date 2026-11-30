@@ -1,6 +1,9 @@
 from __future__ import annotations
+from bleepling.utils.window_placement import AnchoredDialog
 import tkinter as tk
 import subprocess
+from queue import Empty, SimpleQueue
+from threading import Event
 from tkinter import ttk, filedialog
 
 try:
@@ -9,6 +12,8 @@ except Exception:
     Image = None
     ImageTk = None
 
+from bleepling.services.performance_service import run_performance_test
+from bleepling.utils.background import run_background
 from bleepling.services.environment_service import EnvironmentService
 
 HELP = {
@@ -17,7 +22,7 @@ HELP = {
     "Zusätzliche CUDA-Pfade": "Hier können Sie Ordner eintragen, in denen CUDA- oder cuDNN-Dateien liegen. Das hilft, wenn die GPU vorhanden ist, Bleepling die nötigen Dateien aber nicht automatisch findet.",
     "Transkriptionsmodus": "Auto versucht zuerst GPU und danach CPU. GPU versucht nur die Grafikkarte. CPU nutzt nur den Prozessor.",
     "Theme": "Hell = heller Hintergrund, dunkle Schrift. Dunkel = dunkler Hintergrund, weiße Schrift.",
-    "Render-Backend": "Legt fest, womit Video gerendert wird.\n\nAuto: nutzt GPU, wenn ein NVIDIA-Encoder gefunden wird, sonst CPU.\nGPU: versucht den NVIDIA-Encoder zu nutzen; wenn keiner verfügbar ist, fällt Bleepling sicherheitshalber auf CPU zurück.\nCPU: rendert immer mit dem Prozessor. Das ist meist langsamer, aber sehr kompatibel.",
+    "Render-Backend": "Für H.264 verwendet CPU den Encoder libx264 und GPU den NVIDIA-Encoder NVENC. Auto orientiert sich an der erkannten Hardware. Der Leistungs-Selbsttest führt beide Encoder aus und speichert die schnellste erfolgreich geprüfte Variante.",
     "Textgröße": "Normal ist die Standardgröße. Etwas größer und Groß vergrößern Schriften moderat, ohne den Seitenaufbau unnötig zu zerstören.",
     "Render-Qualität": "Legt die Videoqualität für Render-Ausgaben fest.\n\n18 bis 23: höhere Qualität, größere Dateien.\n24 bis 30: guter Alltagsbereich.\n31 bis 38: kleinere Dateien, sichtbar stärkere Kompression.\n\n30 ist der bisherige Standard für die gezielte Nachbearbeitung.",
     "Render-Preset": "Legt fest, wie viel Zeit FFmpeg für die Kompression verwenden darf.\n\nultrafast, superfast, veryfast: schneller, aber meist größere Dateien.\nfast, medium: guter Standardbereich.\nslow, veryslow: langsamer, dafür oft effizientere Kompression.\n\nBei NVIDIA-GPU werden diese Stufen intern auf passende NVENC-Presets übertragen.",
@@ -51,6 +56,7 @@ MODEL_MAP = {
     "Schnell": "small",
     "Ausgewogen": "medium",
     "Genauer": "large-v3",
+    "Large V3 Turbo": "large-v3-turbo",
 }
 MODEL_MAP_REVERSE = {v: k for k, v in MODEL_MAP.items()}
 
@@ -138,6 +144,12 @@ class SettingsTab(ttk.Frame):
             ("CUDA-/PATH-CMD kopieren", self.copy_path),
         ]:
             ttk.Button(row3, text=txt, command=cmd, style="Accent.TButton").pack(side="left", padx=(0, 8))
+
+        self.benchmark_button = ttk.Button(frm, text="Leistungs-Selbsttest starten und Einstellungen übernehmen",
+                                          command=self.run_benchmark)
+        self.benchmark_button.grid(row=5, column=0, sticky="w", padx=12)
+        ttk.Label(frm, text="Erzeugt die Sprachprobe beim ersten Leistungstest mit einer deutschen Windows-Stimme. Ein fehlendes Whisper-Modell wird beim ersten Lauf geladen.").grid(
+            row=6, column=0, sticky="w", padx=12, pady=(2, 8))
 
         self.tree = ttk.Treeview(self, columns=("pruefpunkt", "status"), show="headings", height=16)
         self.tree.heading("pruefpunkt", text="Prüfpunkt")
@@ -248,7 +260,7 @@ class SettingsTab(ttk.Frame):
         self._suspend_live_updates = True
         try:
             self.mode.set(s.get("transcription_mode", "auto"))
-            self.model_display.set(MODEL_MAP_REVERSE.get(s.get("whisper_model", "medium"), "Ausgewogen"))
+            self.model_display.set(MODEL_MAP_REVERSE.get(s.get("whisper_model", "medium"), s.get("whisper_model", "medium")))
             self.compute.set(s.get("compute_type", "float16"))
             self.paths.set(s.get("extra_cuda_paths", ""))
             self.theme.set(s.get("theme", getattr(self.app, "current_theme", "light")))
@@ -261,18 +273,20 @@ class SettingsTab(ttk.Frame):
         finally:
             self._suspend_live_updates = False
         self._set_general_commands_text(resolve_cuda_paths=False)
+        result = s.get("performance_test")
+        if isinstance(result,dict):
+            self.detail.insert("end","\n\nLetzter Leistungs-Selbsttest · "+str(result.get("zeit",""))+"\n"+"\n".join(result.get("messwerte",[])))
 
-    def _show_checks_wait_window(self):
+    def _show_checks_wait_window(self, hint="Die Prüfpunkte erscheinen schrittweise in der Liste."):
         if self._checks_wait_win is not None:
             return
-        win = tk.Toplevel(self)
+        win = AnchoredDialog(self, kind="settings_tab._show_checks_wait_window")
         win.title("Prüfung läuft")
         win.transient(self.winfo_toplevel())
         try:
             win.attributes("-topmost", True)
         except Exception:
             pass
-        win.resizable(False, False)
         frame = ttk.Frame(win, padding=18)
         frame.pack(fill="both", expand=True)
 
@@ -291,19 +305,14 @@ class SettingsTab(ttk.Frame):
         ttk.Label(frame, text="Prüfung läuft gerade ... bitte warten", justify="center").pack(pady=(0, 10))
         ttk.Label(
             frame,
-            text="Die Prüfpunkte erscheinen schrittweise in der Liste.",
+            text=hint,
             justify="center",
             wraplength=420,
         ).pack(pady=(6, 0))
 
-        win.update_idletasks()
-        root = self.winfo_toplevel()
-        rx, ry, rw, rh = root.winfo_rootx(), root.winfo_rooty(), root.winfo_width(), root.winfo_height()
-        ww, wh = win.winfo_width(), win.winfo_height()
-        win.geometry(f"+{rx + max(0, (rw - ww) // 2)}+{ry + max(0, (rh - wh) // 2)}")
         self._checks_wait_win = win
         try:
-            win.update()
+            win.update_idletasks()
         except Exception:
             pass
 
@@ -321,7 +330,7 @@ class SettingsTab(ttk.Frame):
             return
         self.app.project.write_settings({
             "transcription_mode": self.mode.get(),
-            "whisper_model": MODEL_MAP.get(self.model_display.get(), "medium"),
+            "whisper_model": MODEL_MAP.get(self.model_display.get(), self.model_display.get()),
             "compute_type": self.compute.get(),
             "extra_cuda_paths": self.paths.get(),
             "theme": self.theme.get(),
@@ -337,6 +346,8 @@ class SettingsTab(ttk.Frame):
         self.app.apply_theme(self.theme.get())
         if hasattr(self.app, "apply_ui_scale"):
             self.app.apply_ui_scale(self.ui_scale.get())
+        if self in getattr(self.app,"saved_editors",{}):
+            self.app.remember_editor(self)
         self.app.set_status("Projekt gespeichert: Einstellungen wurden gesichert. Darstellung wirkt auch ohne Speichern sofort.")
 
     def add_folder(self):
@@ -349,6 +360,81 @@ class SettingsTab(ttk.Frame):
         self.paths.set(";".join(current))
         self._set_general_commands_text(resolve_cuda_paths=False)
         self.show_help("Zusätzliche CUDA-Pfade")
+
+    def run_benchmark(self):
+        project = self.app.project
+        if not project:
+            self.app.set_status("Bitte zuerst ein Projekt öffnen.")
+            return
+        if self._checks_wait_win is not None:
+            return
+        model = MODEL_MAP.get(self.model_display.get(), self.model_display.get())
+        paths = self.paths.get()
+        preset, quality = self.render_preset.get(), self.render_quality.get()
+        updates = SimpleQueue()
+        cancel = Event()
+        self.benchmark_button.state(["disabled"])
+        self._show_checks_wait_window("CPU und GPU verarbeiten dieselbe Sprach- und Videoprobe.")
+        win = self._checks_wait_win
+        win.grab_set()
+        win.protocol("WM_DELETE_WINDOW", cancel.set)
+        label = ttk.Label(win, text="Leistung wird gemessen …")
+        label.pack(padx=12, pady=6)
+        ttk.Button(win, text="Abbrechen", command=cancel.set).pack(pady=(0, 10))
+
+        def show_progress():
+            try:
+                while True:
+                    label.configure(text=updates.get_nowait())
+            except Empty:
+                pass
+            if self._checks_wait_win is win:
+                win.after(150, show_progress)
+
+        def finished(future):
+            try:
+                changes, details = future.result()
+                # Während der Messung kann das Projekt wechseln. Die ermittelten Einstellungen gehören zum ursprünglichen Projekt.
+                if project is not self.app.project:
+                    return
+                if cancel.is_set():
+                    raise InterruptedError("Leistungs-Selbsttest abgebrochen.")
+                if "transcription_mode" in changes:
+                    changes.update(whisper_model=model, extra_cuda_paths=paths)
+                if "render_backend" in changes:
+                    changes.update(render_preset=preset, render_quality=quality)
+                if changes:
+                    from datetime import datetime
+                    changes["performance_test"] = {"zeit": datetime.now().astimezone().isoformat(timespec="minutes"),
+                                                   "modell": model, "messwerte": details}
+                    project.write_settings(changes)
+                for variable, key in ((self.mode, "transcription_mode"), (self.compute, "compute_type"),
+                                      (self.render_backend, "render_backend")):
+                    if key in changes:
+                        variable.set(changes[key])
+                summary = []
+                if "transcription_mode" in changes:
+                    summary.append(f"Whisper {model}: {self.mode.get().upper()} / {self.compute.get()}")
+                if "render_backend" in changes:
+                    summary.append(f"H.264-Export: {self.render_backend.get().upper()}")
+                    ffmpeg_tab = getattr(self.app, "ffmpeg_tab", None)
+                    if ffmpeg_tab and not ffmpeg_tab.video_codec_display.get().startswith("H.265"):
+                        ffmpeg_tab.video_codec_display.set("H.264 (GPU / NVIDIA, schnell)" if self.render_backend.get() == "gpu"
+                                                          else "H.264 (CPU, sehr kompatibel)")
+                message = "Übernommen: " + ", ".join(summary) if summary else "Kein Testlauf erfolgreich."
+                self.detail.delete("1.0", "end")
+                self.detail.insert("1.0", "\n".join([message, "", *details]))
+                self.app.set_status(message)
+            except InterruptedError as exc:
+                self.app.set_status(str(exc))
+            except Exception as exc:
+                self.app.set_status(f"Leistungs-Selbsttest fehlgeschlagen: {exc}")
+            finally:
+                self._hide_checks_wait_window()
+                self.benchmark_button.state(["!disabled"])
+
+        show_progress()
+        run_background(self, lambda: run_performance_test(model, paths, preset, quality, updates.put, cancel), finished)
 
     def run_checks(self):
         for i in self.tree.get_children():
@@ -386,12 +472,7 @@ class SettingsTab(ttk.Frame):
             "- Laufzeitbibliothek\n"
             "- VLC-Plugins\n"
             "- VLC-Probe\n\n"
-            "Empfehlung für Ihren Rechner:\n"
-            "- Transkriptionsmodus: auto oder gpu\n"
-            "- Whisper-Modell: Ausgewogen\n"
-            "- Compute-Type: float16\n"
-            "- Render-Backend: auto oder gpu\n"
-            "- Textgröße: normal oder etwas größer",
+            "Mit dem Leistungs-Selbsttest misst Bleepling CPU und GPU und übernimmt die erprobten Einstellungen.",
             handbook_anchor="13.4 Prüfung und Diagnose",
         )
         self._set_general_commands_text(resolve_cuda_paths=True)

@@ -1,13 +1,14 @@
 # Bleepling
 
-Bleepling ist eine lokal laufende Open-Source-Anwendung zur Anonymisierung von Audio- und Videodateien durch gezieltes Bleeping von gesprochenen Klarnamen.
+Bleepling ist eine lokal laufende Open-Source-Anwendung zur Anonymisierung von Audio- und Videodateien durch Bleeps für gesprochene Klarnamen und deckende Farbflächen für vertrauliche Angaben im Bild.
 
 Ein Projekt führt durch sechs Schritte: **Aufnahme wählen**, **Ton wählen**, **Transkribieren**, **Namen prüfen**, **Schneiden** und **Ausgeben**. Jede Aufnahme hat ihren eigenen Bearbeitungsstand. Aus ihren Kapiteln entstehen einzelne Filme mit optionalen Titelkarten und Begleittexten.
 
-Die Änderungen der Version **1.6.0** stehen in den [Versionshinweisen](RELEASE_NOTES_1.6.0.md).
+Die Änderungen der Version **1.7.0** stehen in den [Versionshinweisen](RELEASE_NOTES_1.7.0.md).
 
 ## Hauptfunktionen
 
+- zeitlich begrenzte, überlappende Bildschwärzungen mit wählbarem Vorlauf und gestaltbarem Stempel in Schritt 5
 - lokale Verarbeitung von Audio- und Videodateien
 - Erzeugung von WAV-Dateien aus Videos
 - Transkription mit Whisper beziehungsweise faster-whisper

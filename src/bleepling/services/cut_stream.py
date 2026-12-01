@@ -5,12 +5,14 @@ import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from bleepling.services.image_masks import video_filters, video_origin
 from bleepling.services.render_service import aligned_bleep_filter, prepare_filter_command
 
 
 class CutStream:
-    def __init__(self, source, audio, offset, audio_duration, start, end, size, marks, spans=None, cards=None):
+    def __init__(self, source, audio, offset, audio_duration, start, end, size, marks, spans=None, cards=None, masks=()):
         length = end - start
+        origin = video_origin(source) if masks and size else 0
         audio_pos = start + offset
         silent = audio_duration <= 0 or audio_pos >= audio_duration or audio_pos + length <= 0
         args = ["ffmpeg", "-v", "error", "-nostdin"]
@@ -38,7 +40,9 @@ class CutStream:
                     vindex = args.count("-i")
                     if size:
                         args += ["-ss",str(left),"-t",str(seconds),"-i",str(source)]
-                        filters.append(f"[{vindex}:V:0]setpts=PTS-STARTPTS[v{i}]")
+                        masking = video_filters(masks, left, right, origin)
+                        chain = masking + "," if masking else ""
+                        filters.append(f"[{vindex}:V:0]{chain}setpts=PTS-STARTPTS[v{i}]")
                         labels.append(f"[v{i}]")
                     index = args.count("-i")
                     if pos>=audio_duration or pos+seconds<=0:
@@ -77,13 +81,18 @@ class CutStream:
                 graph = ";".join(filters)
             else:
                 graph = aligned_bleep_filter(audio_index,0 if silent else audio_pos,start,end,marks,stereo_preview=True)
+                if masks and size:
+                    masking = video_filters(masks, start, end, origin)
+                    if masking:
+                        graph += f";[0:V:0]{masking},scale={size[0]}:{size[1]},setsar=1[vout]"
+                        video_map = "[vout]"
             args += ["-filter_complex",graph]
             if size:
                 w, h = size
                 args += [
                     "-map",
                     video_map,
-                    *([] if spans or cards else ["-vf",f"scale={w}:{h},setsar=1"]),
+                    *([] if video_map.startswith("[") else ["-vf", f"scale={w}:{h},setsar=1"]),
                     "-c:v",
                     "libx264",
                     "-threads",

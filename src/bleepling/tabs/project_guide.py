@@ -827,6 +827,10 @@ class ProjectGuide(Workspace):
                 self.app.set_status("Passage ausgelassen. Mit „Übergang prüfen“ kannst Du den Schnitt anhören.")
 
         self.button(player.transport, "Passage auslassen …", omit_at_cursor)
+        if player.has_video:
+            from bleepling.tabs.image_mask_controls import MaskControls
+            controls = MaskControls(player, self.cat, rec["id"])
+            controls.pack(before=player.message_label, fill="x", pady=2)
         mark_tools = ttk.Notebook(player)
         mark_tools.pack(fill="x", pady=(5, 2))
         overview = ttk.Frame(mark_tools, padding=(4, 2))

@@ -35,7 +35,7 @@ except Exception:
 
 
 HANDBOOK_TITLE = "Bleepling – Anwenderhandbuch"
-HANDBOOK_STAND = "30.11.2026"
+HANDBOOK_STAND = "01.12.2026"
 HANDBOOK_INFO = f"Programmversion {__version__}   ·   Letzte Handbuchänderung {HANDBOOK_STAND}"
 BIRD = "../assets/vogel1_logo_512.png"
 

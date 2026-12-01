@@ -10,6 +10,7 @@ import tempfile
 import threading
 from pathlib import Path
 
+from bleepling.services.image_masks import masks, video_filters, video_origin
 from bleepling.services.omissions import omissions, kept_ranges, film_time, duration, filter_cuts
 from bleepling.services.fillers import approved_fillers
 from bleepling.services.spelling import learned_words, remembered, save_learned_edits
@@ -283,6 +284,7 @@ class Workflow:
                 [(m["start"], m["end"], m["status"]) for m in cat.marks(key, rev)],
                 settings if settings is not None else {k: v for k, v in cat.project.read_settings().items() if k.startswith("render_")},
                 *[(m["start"],m["end"],"Auslassen") for m in omissions(cat,key)],
+                *[("Bildschwärzung", m) for m in masks(cat,key)],
                 *approved_fillers(cat, rec),
                 *([corrections] if corrections else []),
                 *cat.rows("SELECT start,end,text FROM phrase_edit WHERE rec=? AND revision=? ORDER BY start",
@@ -412,8 +414,14 @@ class Workflow:
             marks = marks + approved_fillers(cat, rec)
         graph = aligned_bleep_filter(int(video), audio_pos, a, b, marks)
         video_input = "[0:V:0]"
+        rectangles = masks(cat, key) if video else []
+        masking = video_filters(rectangles, a, b, video_origin(src)) if rectangles else ""
+        if masking:
+            graph = f"[0:V:0]{masking}[masked];" + graph
+            video_input = "[masked]"
+            partial = True
         if cut:
-            graph = filter_cuts(graph,a,b,spans,video) + ";[cut_audio]anull[aout]"
+            graph = filter_cuts(graph,a,b,spans,video,video_input) + ";[cut_audio]anull[aout]"
             video_input = "[cut_video]"
             length = duration(spans)
             partial = True
@@ -431,11 +439,11 @@ class Workflow:
             if target.suffix.lower()==".mp4":
                 partial = True
                 cmd += ["-pix_fmt","yuv420p","-movflags","+faststart"]
-            if cut and not cards:
+            if (cut or masking) and not cards:
                 resize = f"scale={width}:-2" if width and width != rec["width"] else "null"
-                cmd[cmd.index("-filter_complex")+1] += f";[cut_video]{resize}[vout]"
-            cmd += ["-map", "[vout]" if cards or cut else "0:V:0"]
-            if not cut and not cards and width and width != rec["width"]:
+                cmd[cmd.index("-filter_complex")+1] += f";{video_input}{resize}[vout]"
+            cmd += ["-map", "[vout]" if cards or cut or masking else "0:V:0"]
+            if not cut and not cards and not masking and width and width != rec["width"]:
                 cmd += ["-vf", f"scale={width}:-2"]
             if not partial:
                 cmd += ["-c:v", "copy"]

@@ -23,6 +23,10 @@ CREATE TABLE IF NOT EXISTS recording (
  id INTEGER PRIMARY KEY REFERENCES asset(id), day TEXT DEFAULT '', speech INTEGER REFERENCES asset(id),
  output INTEGER REFERENCES asset(id), speech_offset REAL DEFAULT 0, output_offset REAL DEFAULT 0,
  position REAL DEFAULT 0, transcript TEXT DEFAULT '', last_output TEXT DEFAULT '', rendered TEXT DEFAULT '');
+CREATE TABLE IF NOT EXISTS image_mask (
+ id INTEGER PRIMARY KEY, rec INTEGER NOT NULL REFERENCES asset(id),
+ start REAL NOT NULL, end REAL NOT NULL, x0 REAL NOT NULL, y0 REAL NOT NULL, x1 REAL NOT NULL, y1 REAL NOT NULL,
+ CHECK(end>start AND x0>=0 AND x0<x1 AND x1<=1 AND y0>=0 AND y0<y1 AND y1<=1));
 CREATE TABLE IF NOT EXISTS omission (
  id INTEGER PRIMARY KEY, rec INTEGER NOT NULL, source TEXT NOT NULL, start REAL NOT NULL, end REAL NOT NULL,
  UNIQUE(rec,source,start), CHECK(end>start));

@@ -4,6 +4,11 @@ Alle nennenswerten Änderungen an **Bleepling** sollen in dieser Datei dokumenti
 
 Die Struktur orientiert sich an einer einfachen, für Open-Source-Projekte gut lesbaren Versionshistorie.
 
+## [1.7.0] - 2026-12-01
+
+- Schritt 5 unterstützt mehrere zeitlich überlappende Bildschwärzungen. Jedes Rechteck hat einen einstellbaren Beginn mit optionalem Vorlauf und ein eigenes Ende.
+- Flächenfarbe, Stempeltext, Schriftfarbe und Schriftgröße lassen sich projektweit gestalten. Die Filmausgabe rechnet jede Abdeckung vor dem Skalieren in das Videobild ein.
+
 ## [1.6.0] - 2026-11-30
 
 - Das Anwenderhandbuch beginnt mit dem Inhaltsverzeichnis und zeigt Vogel, Programmversion und Handbuchstand. Kapitel können im Exportfenster ausgewählt, als HTML, DOCX oder PDF ausgegeben und über den Browser gedruckt werden.

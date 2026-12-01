@@ -4,6 +4,7 @@ import tkinter as tk
 from tkinter import ttk
 from PIL import Image, ImageOps
 
+from bleepling.services.image_masks import masks
 from bleepling.services.cut_stream import CutStream
 from bleepling.services.export_cards import card_size
 from bleepling.services.omissions import duration, film_time, kept_ranges, slice_ranges
@@ -103,6 +104,7 @@ class CardFilmPlayer(CutPreview):
         self.exact_generation = self.generation
         if self.position < self.seconds or self.position >= self.body_end:
             self.pending_frame = None
+            self.picture_time = None
             self.picture = self.card_image
             self.paint()
         else:
@@ -121,7 +123,7 @@ class CardFilmPlayer(CutPreview):
         lead = max(0, min(end, self.seconds) - start)
         tail = max(0, end - max(self.body_end, start))
         return CutStream(self.source, self.audio, self.offset, self.audio_duration, start, end, size,
-                         self.load_marks() if preview_marks is None else preview_marks, spans=body, cards=(self.path, lead, tail))
+                         self.load_marks() if preview_marks is None else preview_marks, spans=body, cards=(self.path, lead, tail), masks=self.image_masks)
 
 
 class FilmPreview(ttk.Frame):
@@ -187,8 +189,11 @@ class FilmPreview(ttk.Frame):
 
     def make_player(self, parent, spans, cursor):
         if self.card:
-            return CardFilmPlayer(parent, self.sources, spans, cursor, *self.card, self.video_size)
-        return FilmPlayer(parent, self.sources, spans, cursor, self.video_size)
+            player = CardFilmPlayer(parent, self.sources, spans, cursor, *self.card, self.video_size)
+        else:
+            player = FilmPlayer(parent, self.sources, spans, cursor, self.video_size)
+        player.image_masks = masks(self.owner.cat, self.recording_id)
+        return player
 
     def enlarge(self):
         inline = self.player

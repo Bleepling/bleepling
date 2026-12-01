@@ -75,7 +75,7 @@ def slice_ranges(spans, start, end):
     return result
 
 
-def filter_cuts(graph, a, b, spans, video):
+def filter_cuts(graph, a, b, spans, video, video_input="[0:V:0]"):
     def expression(variable):
         def branch(lo,hi):
             left,right = spans[lo]
@@ -111,6 +111,6 @@ def filter_cuts(graph, a, b, spans, video):
                 return f"{offsets[lo]:.9f}"
             mid=(lo+hi)//2
             return f"if(lt(T,{spans[mid][0]-a:.6f}),{shift(lo,mid)},{shift(mid,hi)})"
-        graph += (f";[0:V:0]trim=duration={b-a:.9f},settb=AVTB,setpts=PTS-STARTPTS,"
+        graph += (f";{video_input}trim=duration={b-a:.9f},settb=AVTB,setpts=PTS-STARTPTS,"
                   f"select='{expression('t')}',setpts='PTS-({shift(0,len(spans))})/TB'[cut_video]")
     return graph

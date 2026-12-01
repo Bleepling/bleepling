@@ -113,6 +113,9 @@ class CutPreview(ttk.Frame):
         self.set_mark = set_mark
         self.instance = self.player = self.stream = None
         self.load_marks = load_marks
+        self.image_masks = []
+        self.picture_time = None
+        self.draft_rect = None
         self.picture = None
         self.fill = tk.BooleanVar(self, value=False) if source_preview and output_size is None else None
         self.playback_note = "Originalaufnahme" if source_preview else "Schnittvorschau mit bestätigten Bleeps."
@@ -280,6 +283,10 @@ class CutPreview(ttk.Frame):
                 image = self.picture.resize(fitted, resample=scale)
             self.photo = ImageTk.PhotoImage(image, master=self)
             self.screen.create_image(w // 2, h // 2, image=self.photo)
+            self.image_bounds = (w // 2 - image.width // 2, h // 2 - image.height // 2, image.width, image.height)
+            if getattr(self, "image_masks", None) or getattr(self, "draft_rect", None):
+                from bleepling.tabs.image_mask_controls import paint_masks
+                paint_masks(self)
         else:
             self.screen.create_text(
                 w // 2,
@@ -298,6 +305,7 @@ class CutPreview(ttk.Frame):
                 try:
                     when, image = future.result()
                     self.video_ratio = self.output_ratio or image.width / image.height
+                    self.picture_time = when
                     self.picture = image
                     if generation != getattr(self, "exact_generation", None) and (direction or self.position < self.duration):
                         self.display_position(when)
@@ -322,6 +330,7 @@ class CutPreview(ttk.Frame):
             if self.surface:
                 image = self.surface.take_image()
                 if image is not None:
+                    self.picture_time = None  # Playback frames already include the encoded masks.
                     self.picture = image
                     self.paint()
             state = self.player.get_state()
@@ -559,7 +568,7 @@ class CutPreview(ttk.Frame):
 
     def create_stream(self, start, end, size, spans, preview_marks=None):
         return CutStream(self.source, self.audio, self.offset, self.audio_duration, start, end,
-                         size, self.load_marks() if preview_marks is None else preview_marks, spans=spans)
+                         size, self.load_marks() if preview_marks is None else preview_marks, spans=spans, masks=self.image_masks)
 
     def release_player(self):
         if self.stream:

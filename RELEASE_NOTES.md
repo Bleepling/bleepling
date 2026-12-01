@@ -1,6 +1,6 @@
 # Versionshinweise
 
-Die aktuelle Version ist [Bleepling 1.6.0](RELEASE_NOTES_1.6.0.md). Frühere Änderungen stehen im [Changelog](CHANGELOG.md).
+Die aktuelle Version ist [Bleepling 1.7.0](RELEASE_NOTES_1.7.0.md). Frühere Änderungen stehen im [Changelog](CHANGELOG.md).
 
 ## Archivierte Release-Vorlage 1.4.1
 
